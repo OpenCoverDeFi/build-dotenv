@@ -1,0 +1,201 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { z } from "zod";
+
+import { buildDotenv } from "../src/index.js";
+import { defineConfig } from "../src/schema.js";
+
+vi.mock("../src/logger.js", () => ({
+    logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+
+const { fetchSsmMock } = vi.hoisted(() => ({
+    fetchSsmMock: vi.fn<typeof import("../src/ssm.js").fetchSsmValues>(),
+}));
+
+vi.mock("../src/ssm.js", () => ({
+    fetchSsmValues: fetchSsmMock,
+}));
+
+describe("buildDotenv", () => {
+    let dir: string;
+
+    beforeEach(() => {
+        dir = mkdtempSync(join(tmpdir(), "config-test-"));
+        vi.clearAllMocks();
+        fetchSsmMock.mockResolvedValue([]);
+    });
+
+    afterEach(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
+
+    it("writes .env from example file with schema validation", async () => {
+        const config = defineConfig({
+            product: "myapp",
+            envs: {
+                dev: {
+                    schema: z.object({
+                        FOO: z.string(),
+                        BAZ: z.string(),
+                    }),
+                },
+            },
+        });
+
+        writeFileSync(join(dir, ".env.dev.example"), "FOO=bar\nBAZ=qux\n");
+
+        await buildDotenv(config, "dev", dir);
+
+        const env = readFileSync(join(dir, ".env"), "utf-8");
+        expect(env).toContain("FOO=bar");
+        expect(env).toContain("BAZ=qux");
+    });
+
+    it("resolves SSM refs and writes .env", async () => {
+        const config = defineConfig({
+            product: "myapp",
+            envs: {
+                dev: {
+                    schema: z.object({
+                        DATABASE_URL: z.string(),
+                        PORT: z.string(),
+                    }),
+                },
+            },
+        });
+
+        writeFileSync(join(dir, ".env.dev.example"), "DATABASE_URL=ssm:db-url-dev\nPORT=3000\n");
+
+        fetchSsmMock.mockResolvedValueOnce([{ key: "DATABASE_URL", value: "postgres://localhost/db" }]);
+
+        await buildDotenv(config, "dev", dir);
+
+        const env = readFileSync(join(dir, ".env"), "utf-8");
+        expect(env).toContain("DATABASE_URL=postgres://localhost/db");
+        expect(env).toContain("PORT=3000");
+    });
+
+    it("passes correct product and mappings to fetchSsmValues", async () => {
+        const config = defineConfig({
+            product: "myapp",
+            envs: {
+                dev: {
+                    schema: z.object({
+                        DATABASE_URL: z.string(),
+                        API_KEY: z.string(),
+                    }),
+                },
+            },
+        });
+
+        writeFileSync(join(dir, ".env.dev.example"), "DATABASE_URL=ssm:db-url-dev\nAPI_KEY=ssm:api-key-dev\n");
+
+        fetchSsmMock.mockResolvedValueOnce([
+            { key: "DATABASE_URL", value: "pg://host/db" },
+            { key: "API_KEY", value: "secret" },
+        ]);
+
+        await buildDotenv(config, "dev", dir);
+
+        expect(fetchSsmMock).toHaveBeenCalledWith("myapp", [
+            { envKey: "DATABASE_URL", paramName: "db-url-dev" },
+            { envKey: "API_KEY", paramName: "api-key-dev" },
+        ]);
+    });
+
+    it("throws when env is not in config", async () => {
+        const config = defineConfig({
+            product: "myapp",
+            envs: {
+                dev: {
+                    schema: z.object({ FOO: z.string() }),
+                },
+            },
+        });
+
+        await expect(buildDotenv(config, "prod", dir)).rejects.toThrow('Environment "prod" not found in config');
+    });
+
+    it("throws when example file is missing", async () => {
+        const config = defineConfig({
+            product: "myapp",
+            envs: {
+                dev: {
+                    schema: z.object({ FOO: z.string() }),
+                },
+            },
+        });
+
+        await expect(buildDotenv(config, "dev", dir)).rejects.toThrow("Example file not found");
+    });
+
+    it("throws on key mismatch — extra in file", async () => {
+        const config = defineConfig({
+            product: "myapp",
+            envs: {
+                dev: {
+                    schema: z.object({ FOO: z.string() }),
+                },
+            },
+        });
+
+        writeFileSync(join(dir, ".env.dev.example"), "FOO=bar\nEXTRA=oops\n");
+
+        await expect(buildDotenv(config, "dev", dir)).rejects.toThrow("extra in example file: EXTRA");
+    });
+
+    it("throws on key mismatch — missing in file", async () => {
+        const config = defineConfig({
+            product: "myapp",
+            envs: {
+                dev: {
+                    schema: z.object({
+                        FOO: z.string(),
+                        BAR: z.string(),
+                    }),
+                },
+            },
+        });
+
+        writeFileSync(join(dir, ".env.dev.example"), "FOO=bar\n");
+
+        await expect(buildDotenv(config, "dev", dir)).rejects.toThrow("missing in example file: BAR");
+    });
+
+    it("throws on Zod validation failure", async () => {
+        const config = defineConfig({
+            product: "myapp",
+            envs: {
+                dev: {
+                    schema: z.object({
+                        PORT: z.coerce.number(),
+                    }),
+                },
+            },
+        });
+
+        writeFileSync(join(dir, ".env.dev.example"), "PORT=not-a-number\n");
+
+        await expect(buildDotenv(config, "dev", dir)).rejects.toThrow("Validation failed");
+    });
+
+    it("does not call fetchSsmValues when no ssm: prefixes", async () => {
+        const config = defineConfig({
+            product: "myapp",
+            envs: {
+                dev: {
+                    schema: z.object({ FOO: z.string() }),
+                },
+            },
+        });
+
+        writeFileSync(join(dir, ".env.dev.example"), "FOO=bar\n");
+
+        await buildDotenv(config, "dev", dir);
+
+        expect(fetchSsmMock).not.toHaveBeenCalled();
+    });
+});

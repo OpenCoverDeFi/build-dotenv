@@ -1,0 +1,29 @@
+# dotenv environment variables file
+.env
+.envrc
+
+# Dependency directories
+node_modules
+yarn-error.log*
+pnpm-error.log*
+
+# Test directories
+coverage
+
+# Build directories
+dist
+target
+
+# Optional eslint cache
+.eslintcache
+
+# Jetbrains IDEs
+.idea/
+
+# macOS folder attributes
+.DS_Store
+
+# pnpm 
+pnpm-store
+yarn.lock
+package-lock.json

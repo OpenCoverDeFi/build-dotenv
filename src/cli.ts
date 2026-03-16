@@ -1,0 +1,29 @@
+#!/usr/bin/env node
+
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+import { buildDotenv } from "./index.js";
+import { logger } from "./logger.js";
+import type { ResolvedConfig } from "./schema.js";
+
+async function main(): Promise<void> {
+    const env = process.env["NODE_ENV"] ?? "dev";
+    const dir = process.cwd();
+
+    const configPath = resolve(dir, "env.config.mjs");
+    const configUrl = pathToFileURL(configPath).href;
+
+    const mod: unknown = await import(configUrl);
+    if (!mod || typeof mod !== "object" || !("default" in mod)) {
+        throw new Error(`Config file must have a default export: ${configPath}`);
+    }
+    const config = (mod as { default: ResolvedConfig }).default;
+
+    await buildDotenv(config, env, dir);
+}
+
+main().catch((err: unknown) => {
+    logger.error(err instanceof Error ? err.message : String(err));
+    process.exitCode = 1;
+});

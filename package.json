@@ -1,0 +1,85 @@
+{
+  "name": "@OpenCoverDeFi/build-dotenv",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "description": "Zod-validated env builder — resolves .env example files with AWS SSM parameters and writes .env files.",
+  "author": {
+    "name": "OpenCover",
+    "email": "team@opencover.com",
+    "url": "https://opencover.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OpenCoverDeFi/build-dotenv.git"
+  },
+  "license": "UNLICENSED",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "build-dotenv": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && tsc-alias -p tsconfig.build.json",
+    "lint": "eslint --max-warnings=0 . && prettier --check .",
+    "format": "eslint --fix . && prettier --write .",
+    "typecheck": "tsc --noEmit",
+    "changeset": "changeset",
+    "changeset:version": "changeset version",
+    "changeset:release": "pnpm build && changeset publish",
+    "prepare": "husky",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "engines": {
+    "node": ">=22",
+    "pnpm": ">=10.28.2"
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@aws-sdk/client-ssm": "^3.800.0",
+    "envfile": "^7.1.0",
+    "winston": "^3.19.0",
+    "zod": "^4.3.6"
+  },
+  "peerDependencies": {
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@changesets/changelog-github": "^0.5.2",
+    "@changesets/cli": "^2.29.8",
+    "@opencover/eslint-config-opencover": "^2.0.5",
+    "@types/node": "^22.0.0",
+    "@vitest/coverage-v8": "^4.0.16",
+    "eslint": "^9.39.2",
+    "eslint-config-flat-gitignore": "^2.1.0",
+    "husky": "^9.1.7",
+    "knip": "^5.80.2",
+    "lint-staged": "^16.2.7",
+    "prettier": "^3.7.4",
+    "tsc-alias": "^1.8.16",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.20.0",
+    "vitest": "^4.0.16"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "lint-staged": {
+    "**/*.{ts,tsx,js,jsx,mjs}": [
+      "eslint --cache --max-warnings=0 --fix",
+      "prettier --cache --write"
+    ],
+    "*.{json,yml,yaml,md}": "prettier --cache --write",
+    ".prettierrc": "prettier --cache --write"
+  },
+  "packageManager": "pnpm@10.29.3"
+}
