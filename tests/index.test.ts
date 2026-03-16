@@ -132,22 +132,7 @@ describe("buildDotenv", () => {
         await expect(buildDotenv(config, "dev", dir)).rejects.toThrow("Example file not found");
     });
 
-    it("throws on key mismatch — extra in file", async () => {
-        const config = defineConfig({
-            product: "myapp",
-            envs: {
-                dev: {
-                    schema: z.object({ FOO: z.string() }),
-                },
-            },
-        });
-
-        writeFileSync(join(dir, ".env.dev.example"), "FOO=bar\nEXTRA=oops\n");
-
-        await expect(buildDotenv(config, "dev", dir)).rejects.toThrow("extra in example file: EXTRA");
-    });
-
-    it("throws on key mismatch — missing in file", async () => {
+    it("throws when schema keys missing in file", async () => {
         const config = defineConfig({
             product: "myapp",
             envs: {
@@ -162,7 +147,30 @@ describe("buildDotenv", () => {
 
         writeFileSync(join(dir, ".env.dev.example"), "FOO=bar\n");
 
-        await expect(buildDotenv(config, "dev", dir)).rejects.toThrow("missing in example file: BAR");
+        await expect(buildDotenv(config, "dev", dir)).rejects.toThrow("Keys missing in .env.dev.example: BAR");
+    });
+
+    it("merges user-supplied values into .env", async () => {
+        const config = defineConfig({
+            product: "myapp",
+            envs: {
+                dev: {
+                    schema: z.object({
+                        FOO: z.string(),
+                        POSTGRES_UID: z.string(),
+                    }),
+                    values: { POSTGRES_UID: "1000" },
+                },
+            },
+        });
+
+        writeFileSync(join(dir, ".env.dev.example"), "FOO=bar\n");
+
+        await buildDotenv(config, "dev", dir);
+
+        const env = readFileSync(join(dir, ".env"), "utf-8");
+        expect(env).toContain("FOO=bar");
+        expect(env).toContain("POSTGRES_UID=1000");
     });
 
     it("throws on Zod validation failure", async () => {

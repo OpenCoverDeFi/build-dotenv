@@ -15,6 +15,7 @@ pnpm add @OpenCoverDeFi/build-dotenv zod
 Create `env.config.mjs` in your project root:
 
 ```js
+import { execSync } from "node:child_process";
 import { defineConfig } from "@OpenCoverDeFi/build-dotenv";
 import { z } from "zod";
 
@@ -26,20 +27,21 @@ export default defineConfig({
         DATABASE_URL: z.string().url(),
         API_KEY: z.string(),
         PORT: z.coerce.number(),
+        POSTGRES_UID: z.string(),
+        POSTGRES_GID: z.string(),
       }),
-    },
-    prod: {
-      schema: z.object({
-        DATABASE_URL: z.string().url(),
-        API_KEY: z.string(),
-        PORT: z.coerce.number(),
-      }),
+      values: {
+        POSTGRES_UID: execSync("id -u").toString().trim(),
+        POSTGRES_GID: execSync("id -g").toString().trim(),
+      },
     },
   },
 });
 ```
 
 `product` must be lowercase alphanumeric. Each environment gets its own Zod schema.
+
+`values` are optional runtime key-value pairs that get merged into the final `.env`. They don't need to appear in the example file — useful for values derived from the host system.
 
 ### 2. Create an example file
 
@@ -66,9 +68,9 @@ Set `NODE_ENV` to select the environment (defaults to `dev`).
 This will:
 
 1. Parse `.env.dev.example`
-2. Validate that file keys match the schema exactly (no missing, no extra)
+2. Validate that all schema keys are present (in the file or in `values`)
 3. Fetch SSM parameters (`myapp-db-url-dev`, `myapp-api-key-dev`) from AWS
-4. Merge resolved values with plain values
+4. Merge file values, resolved SSM values, and user-supplied `values`
 5. Validate the merged result against the Zod schema
 6. Write `.env`
 
@@ -92,7 +94,10 @@ Validates and returns a frozen config object.
 ```ts
 type EnvConfig = {
   product: string;
-  envs: Record<string, { schema: ZodObject }>;
+  envs: Record<string, {
+    schema: ZodObject;
+    values?: Record<string, string>;
+  }>;
 };
 ```
 

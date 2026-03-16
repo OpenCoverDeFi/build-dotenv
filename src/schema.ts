@@ -2,6 +2,7 @@ import type { ZodObject } from "zod";
 
 export type EnvDef = {
     schema: ZodObject;
+    values?: Record<string, string>;
 };
 
 export type EnvConfig = {
@@ -11,6 +12,7 @@ export type EnvConfig = {
 
 export type ResolvedEnvDef = Readonly<{
     schema: ZodObject;
+    values: Readonly<Record<string, string>>;
 }>;
 
 export type ResolvedConfig = Readonly<{
@@ -27,7 +29,7 @@ export function defineConfig(config: EnvConfig): ResolvedConfig {
 
     return {
         product, envs: Object.fromEntries(
-            Object.entries(envs).map(([envName, envDef]) => [envName, { schema: envDef.schema }] as const),
+            Object.entries(envs).map(([envName, envDef]) => [envName, { schema: envDef.schema, values: envDef.values ?? {} }] as const),
         )
     };
 }

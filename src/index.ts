@@ -32,16 +32,17 @@ function schemaKeysOf(envDef: ResolvedEnvDef): Set<string> {
     return new Set(Object.keys(envDef.schema.shape as Record<string, unknown>));
 }
 
-function validateKeyMatch(parsed: Record<string, string>, schemaKeys: Set<string>, env: string): void {
+function validateRequiredKeys(
+    parsed: Record<string, string>,
+    schemaKeys: Set<string>,
+    valueKeys: Set<string>,
+    env: string,
+): void {
     const fileKeys = new Set(Object.keys(parsed));
+    const missing = [...schemaKeys].filter((k) => !fileKeys.has(k) && !valueKeys.has(k));
 
-    const errors = [
-        ...[...schemaKeys].filter((k) => !fileKeys.has(k)).map((k) => `missing in example file: ${k}`),
-        ...[...fileKeys].filter((k) => !schemaKeys.has(k)).map((k) => `extra in example file: ${k}`),
-    ];
-
-    if (errors.length > 0) {
-        throw new Error(`Key mismatch between schema and .env.${env}.example: ${errors.join("; ")}`);
+    if (missing.length > 0) {
+        throw new Error(`Keys missing in .env.${env}.example: ${missing.join(", ")}`);
     }
 }
 
@@ -69,7 +70,7 @@ async function resolveSsmValues(parsed: Record<string, string>, product: string)
 }
 
 function validateSchema(resolved: Record<string, string>, envDef: ResolvedEnvDef, env: string): void {
-    const result = envDef.schema.safeParse(resolved);
+    const result = envDef.schema.passthrough().safeParse(resolved);
     if (!result.success) {
         const issues = result.error.issues
             .map((issue) => `  ${issue.path.join(".")}: ${issue.message}`)
@@ -93,11 +94,13 @@ export async function buildDotenv(config: ResolvedConfig, env: string, dir: stri
     }
 
     const parsed = readExampleFile(dir, env);
-    validateKeyMatch(parsed, schemaKeysOf(envDef), env);
+    const valueKeys = new Set(Object.keys(envDef.values));
+    validateRequiredKeys(parsed, schemaKeysOf(envDef), valueKeys, env);
 
     const { resolved, ssmKeys } = await resolveSsmValues(parsed, config.product);
-    validateSchema(resolved, envDef, env);
+    const merged = { ...resolved, ...envDef.values };
+    validateSchema(merged, envDef, env);
 
-    writeEnvFile(dir, toEntries(resolved, ssmKeys));
+    writeEnvFile(dir, toEntries(merged, ssmKeys));
     logger.info(`.env created for ${env} in ${dir}`);
 }
