@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { writeEnvFile, type EnvEntry } from "../src/writer.js";
+import { writeEnvFile, type EnvEntry } from "@/writer.js";
 
 describe("writeEnvFile", () => {
     let dir: string;

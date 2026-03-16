@@ -1,0 +1,118 @@
+# @OpenCoverDeFi/build-dotenv
+
+Zod-validated `.env` builder that resolves AWS SSM parameters. Reads `.env.example` files, fetches secrets from Parameter Store, validates everything against a Zod schema, and writes the final `.env`.
+
+## Install
+
+```sh
+pnpm add @OpenCoverDeFi/build-dotenv zod
+```
+
+## Quick start
+
+### 1. Define your config
+
+Create `env.config.mjs` in your project root:
+
+```js
+import { defineConfig } from "@OpenCoverDeFi/build-dotenv";
+import { z } from "zod";
+
+export default defineConfig({
+  product: "myapp",
+  envs: {
+    dev: {
+      schema: z.object({
+        DATABASE_URL: z.string().url(),
+        API_KEY: z.string(),
+        PORT: z.coerce.number(),
+      }),
+    },
+    prod: {
+      schema: z.object({
+        DATABASE_URL: z.string().url(),
+        API_KEY: z.string(),
+        PORT: z.coerce.number(),
+      }),
+    },
+  },
+});
+```
+
+`product` must be lowercase alphanumeric. Each environment gets its own Zod schema.
+
+### 2. Create an example file
+
+`.env.dev.example`:
+
+```
+DATABASE_URL=ssm:db-url-dev
+API_KEY=ssm:api-key-dev
+PORT=3000
+```
+
+Values prefixed with `ssm:` are resolved from AWS SSM Parameter Store. Plain values are kept as-is.
+
+The tool looks for `.env.{env}.example` first, then falls back to `.env.example`.
+
+### 3. Run
+
+```sh
+build-dotenv
+```
+
+Set `NODE_ENV` to select the environment (defaults to `dev`).
+
+This will:
+
+1. Parse `.env.dev.example`
+2. Validate that file keys match the schema exactly (no missing, no extra)
+3. Fetch SSM parameters (`myapp-db-url-dev`, `myapp-api-key-dev`) from AWS
+4. Merge resolved values with plain values
+5. Validate the merged result against the Zod schema
+6. Write `.env`
+
+## SSM parameter naming
+
+SSM parameter names are constructed as `{product}-{paramName}`:
+
+| Example file value | SSM parameter name |
+| --- | --- |
+| `ssm:db-url-dev` | `myapp-db-url-dev` |
+| `ssm:api-key-dev` | `myapp-api-key-dev` |
+
+AWS credentials follow the default credential chain. Set `AWS_PROFILE` to select a profile.
+
+## API
+
+### `defineConfig(config: EnvConfig): ResolvedConfig`
+
+Validates and returns a frozen config object.
+
+```ts
+type EnvConfig = {
+  product: string;
+  envs: Record<string, { schema: ZodObject }>;
+};
+```
+
+### `buildDotenv(config: ResolvedConfig, env: string, dir: string): Promise<void>`
+
+Resolves and writes the `.env` file for the given environment and directory.
+
+## Scripts
+
+```sh
+pnpm build          # compile TypeScript
+pnpm test           # run tests
+pnpm test:coverage  # run tests with coverage
+pnpm typecheck      # type-check without emitting
+pnpm lint           # eslint + prettier check
+pnpm format         # auto-fix lint + formatting
+```
+
+## Requirements
+
+- Node >= 22
+- pnpm >= 10.28.2
+- `zod` ^4.0.0 (peer dependency)

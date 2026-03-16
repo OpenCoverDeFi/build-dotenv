@@ -4,18 +4,18 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { z } from "zod";
 
-import { buildDotenv } from "../src/index.js";
-import { defineConfig } from "../src/schema.js";
+import { buildDotenv } from "@/index.js";
+import { defineConfig } from "@/schema.js";
 
-vi.mock("../src/logger.js", () => ({
+vi.mock("@/logger.js", () => ({
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
 const { fetchSsmMock } = vi.hoisted(() => ({
-    fetchSsmMock: vi.fn<typeof import("../src/ssm.js").fetchSsmValues>(),
+    fetchSsmMock: vi.fn<typeof import("@/ssm.js").fetchSsmValues>(),
 }));
 
-vi.mock("../src/ssm.js", () => ({
+vi.mock("@/ssm.js", () => ({
     fetchSsmValues: fetchSsmMock,
 }));
 

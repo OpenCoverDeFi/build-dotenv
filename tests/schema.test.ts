@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { z } from "zod";
 
-import { defineConfig } from "../src/schema.js";
+import { defineConfig } from "@/schema.js";
 
 describe("defineConfig", () => {
     it("returns resolved config for valid input", () => {

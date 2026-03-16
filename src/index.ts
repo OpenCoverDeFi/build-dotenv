@@ -46,15 +46,44 @@ function validateKeyMatch(parsed: Record<string, string>, schemaKeys: Set<string
 }
 
 function extractSsmMappings(parsed: Record<string, string>) {
-    const ssmEntries = Object.entries(parsed).filter(([, value]) => value.startsWith(SSM_PREFIX));
-
-    return {
-        ssmKeys: new Set(ssmEntries.map(([key]) => key)),
-        mappings: ssmEntries.map(([envKey, value]) => ({
+    return Object.entries(parsed)
+        .filter(([, value]) => value.startsWith(SSM_PREFIX))
+        .map(([envKey, value]) => ({
             envKey,
             paramName: value.slice(SSM_PREFIX.length),
-        })),
+        }));
+}
+
+async function resolveSsmValues(parsed: Record<string, string>, product: string) {
+    const mappings = extractSsmMappings(parsed);
+    if (mappings.length === 0) return { resolved: parsed, ssmKeys: new Set<string>() };
+
+    const ssmValues = await fetchSsmValues(product, mappings);
+    return {
+        resolved: {
+            ...parsed,
+            ...Object.fromEntries(ssmValues.map((p) => [p.key, p.value])),
+        },
+        ssmKeys: new Set(mappings.map((m) => m.envKey)),
     };
+}
+
+function validateSchema(resolved: Record<string, string>, envDef: ResolvedEnvDef, env: string): void {
+    const result = envDef.schema.safeParse(resolved);
+    if (!result.success) {
+        const issues = result.error.issues
+            .map((issue) => `  ${issue.path.join(".")}: ${issue.message}`)
+            .join("\n");
+        throw new Error(`Validation failed for env "${env}":\n${issues}`);
+    }
+}
+
+function toEntries(resolved: Record<string, string>, ssmKeys: Set<string>) {
+    return Object.entries(resolved).map(([key, value]) => ({
+        key,
+        value,
+        source: (ssmKeys.has(key) ? "ssm" : "file") as "ssm" | "file",
+    }));
 }
 
 export async function buildDotenv(config: ResolvedConfig, env: string, dir: string): Promise<void> {
@@ -64,31 +93,11 @@ export async function buildDotenv(config: ResolvedConfig, env: string, dir: stri
     }
 
     const parsed = readExampleFile(dir, env);
-    const schemaKeys = schemaKeysOf(envDef);
-    validateKeyMatch(parsed, schemaKeys, env);
+    validateKeyMatch(parsed, schemaKeysOf(envDef), env);
 
-    const { ssmKeys, mappings } = extractSsmMappings(parsed);
+    const { resolved, ssmKeys } = await resolveSsmValues(parsed, config.product);
+    validateSchema(resolved, envDef, env);
 
-    const ssmValues = mappings.length > 0 ? await fetchSsmValues(config.product, mappings) : [];
-    const resolved: Record<string, string> = {
-        ...parsed,
-        ...Object.fromEntries(ssmValues.map((p) => [p.key, p.value])),
-    };
-
-    const result = envDef.schema.safeParse(resolved);
-    if (!result.success) {
-        const issues = result.error.issues
-            .map((issue) => `  ${issue.path.join(".")}: ${issue.message}`)
-            .join("\n");
-        throw new Error(`Validation failed for env "${env}":\n${issues}`);
-    }
-
-    const entries = Object.entries(resolved).map(([key, value]) => ({
-        key,
-        value,
-        source: (ssmKeys.has(key) ? "ssm" : "file") as "ssm" | "file",
-    }));
-
-    writeEnvFile(dir, entries);
+    writeEnvFile(dir, toEntries(resolved, ssmKeys));
     logger.info(`.env created for ${env} in ${dir}`);
 }

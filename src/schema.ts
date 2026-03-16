@@ -25,9 +25,9 @@ export function defineConfig(config: EnvConfig): ResolvedConfig {
         throw new Error(`Invalid product name: "${product}" (must be lowercase alphanumeric)`);
     }
 
-    const resolvedEnvs = Object.fromEntries(
-        Object.entries(envs).map(([envName, envDef]) => [envName, { schema: envDef.schema }] as const),
-    );
-
-    return { product, envs: resolvedEnvs };
+    return {
+        product, envs: Object.fromEntries(
+            Object.entries(envs).map(([envName, envDef]) => [envName, { schema: envDef.schema }] as const),
+        )
+    };
 }

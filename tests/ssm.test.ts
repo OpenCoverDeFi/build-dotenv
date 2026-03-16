@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-import { fetchSsmValues, type SsmMapping } from "../src/ssm.js";
+import { fetchSsmValues, type SsmMapping } from "@/ssm.js";
 
-vi.mock("../src/logger.js", () => ({
+vi.mock("@/logger.js", () => ({
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
@@ -88,7 +88,7 @@ describe("fetchSsmValues", () => {
         expect(result.find((p) => p.key === "KEY_11")?.value).toBe("val-11");
     });
 
-    it("returns empty value for missing parameters", async () => {
+    it("throws when parameters not found", async () => {
         sendMock.mockResolvedValueOnce({
             Parameters: [],
             InvalidParameters: [],
@@ -96,8 +96,6 @@ describe("fetchSsmValues", () => {
 
         const mappings: SsmMapping[] = [{ envKey: "MISSING", paramName: "missing" }];
 
-        const result = await fetchSsmValues("myapp", mappings);
-
-        expect(result).toEqual([]);
+        await expect(fetchSsmValues("myapp", mappings)).rejects.toThrow("SSM parameters not found: myapp-missing");
     });
 });
