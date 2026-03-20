@@ -1,7 +1,5 @@
 export class ConfigError extends Error {
-    constructor(
-        public readonly detail: string,
-    ) {
+    constructor(public readonly detail: string) {
         super(`Invalid config: ${detail}`);
         this.name = this.constructor.name;
     }

@@ -4,8 +4,9 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { z } from "zod";
 
-import { buildDotenv, EnvType } from "@/build.js";
-import { defineConfig } from "@/index.js";
+import { buildDotenv } from "@/build.js";
+import { defineConfig } from "@/config.js";
+import { EnvType } from "@/types.js";
 
 vi.mock("@/logger.js", () => ({
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -69,7 +70,9 @@ describe("buildDotenv", () => {
 
         writeFileSync(join(dir, ".env.dev.example"), "DATABASE_URL=ssm:db-url-dev\nPORT=3000\n");
 
-        fetchSsmMock.mockResolvedValueOnce([{ key: "DATABASE_URL", value: "postgres://localhost/db", type: EnvType.SSM }]);
+        fetchSsmMock.mockResolvedValueOnce([
+            { key: "DATABASE_URL", value: "postgres://localhost/db", type: EnvType.SSM },
+        ]);
 
         await buildDotenv(config, "dev", dir);
 
@@ -173,6 +176,42 @@ describe("buildDotenv", () => {
         expect(env).toContain("POSTGRES_UID=1000");
     });
 
+    it("allows missing optional schema keys", async () => {
+        const config = defineConfig({
+            product: "myapp",
+            envs: {
+                dev: {
+                    schema: z.object({
+                        FOO: z.string(),
+                        BAR: z.string().optional(),
+                    }),
+                },
+            },
+        });
+
+        writeFileSync(join(dir, ".env.dev.example"), "FOO=bar\n");
+
+        await buildDotenv(config, "dev", dir);
+    });
+
+    it("allows missing defaulted schema keys", async () => {
+        const config = defineConfig({
+            product: "myapp",
+            envs: {
+                dev: {
+                    schema: z.object({
+                        FOO: z.string(),
+                        BAR: z.string().default("fallback"),
+                    }),
+                },
+            },
+        });
+
+        writeFileSync(join(dir, ".env.dev.example"), "FOO=bar\n");
+
+        await buildDotenv(config, "dev", dir);
+    });
+
     it("throws on Zod validation failure", async () => {
         const config = defineConfig({
             product: "myapp",
@@ -205,5 +244,41 @@ describe("buildDotenv", () => {
         await buildDotenv(config, "dev", dir);
 
         expect(fetchSsmMock).toHaveBeenCalledWith("myapp", []);
+    });
+
+    it("returns resolved record", async () => {
+        const config = defineConfig({
+            product: "myapp",
+            envs: {
+                dev: {
+                    schema: z.object({
+                        FOO: z.string(),
+                        BAZ: z.string(),
+                    }),
+                },
+            },
+        });
+
+        writeFileSync(join(dir, ".env.dev.example"), "FOO=bar\nBAZ=qux\n");
+
+        const result = await buildDotenv(config, "dev", dir);
+        expect(result).toEqual({ FOO: "bar", BAZ: "qux" });
+    });
+
+    it("writes empty file for no entries", async () => {
+        const config = defineConfig({
+            product: "myapp",
+            envs: {
+                dev: {
+                    schema: z.object({}),
+                },
+            },
+        });
+
+        writeFileSync(join(dir, ".env.dev.example"), "");
+        await buildDotenv(config, "dev", dir);
+
+        const content = readFileSync(join(dir, ".env"), "utf-8");
+        expect(content).toBe("");
     });
 });

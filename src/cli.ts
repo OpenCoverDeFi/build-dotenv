@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 
 import { buildDotenv } from "./build.js";
 import { logger } from "./logger.js";
-import type { ResolvedConfig } from "./index.js";
+import type { ResolvedConfig } from "./types.js";
 
 async function main(): Promise<void> {
     const env = process.env["NODE_ENV"] ?? "dev";
