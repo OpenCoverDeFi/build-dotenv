@@ -1,19 +1,11 @@
 import { GetParametersCommand, SSMClient } from "@aws-sdk/client-ssm";
 
+import { SsmError } from "./errors.js";
 import { logger } from "./logger.js";
+import { EnvType, type SsmEnv } from "./build.js";
 
 // AWS GetParameters API limit
 const BATCH_SIZE = 10;
-
-export type SsmMapping = Readonly<{
-    envKey: string;
-    paramName: string;
-}>;
-
-export type SsmParam = Readonly<{
-    key: string;
-    value: string;
-}>;
 
 function toBatches<T>(items: readonly T[], size: number): T[][] {
     return Array.from({ length: Math.ceil(items.length / size) }, (_, i) =>
@@ -21,13 +13,13 @@ function toBatches<T>(items: readonly T[], size: number): T[][] {
     );
 }
 
-export async function fetchSsmValues(product: string, mappings: readonly SsmMapping[]): Promise<readonly SsmParam[]> {
+export async function fetchSsmValues(product: string, mappings: readonly SsmEnv[]): Promise<readonly SsmEnv[]> {
     logger.info(`AWS_PROFILE=${process.env["AWS_PROFILE"] ?? "(not set)"}`);
 
     if (mappings.length === 0) return [];
 
     const envKeyBySsmName: Record<string, string> = Object.fromEntries(
-        mappings.map((m) => [`${product}-${m.paramName}`, m.envKey]),
+        mappings.map((m) => [`${product}-${m.value}`, m.key]),
     );
 
     const client = new SSMClient();
@@ -35,22 +27,22 @@ export async function fetchSsmValues(product: string, mappings: readonly SsmMapp
 
     const results = await Promise.all(
         batches.map(async (batch) => {
-            const names = batch.map((m) => `${product}-${m.paramName}`);
+            const names = batch.map((m) => `${product}-${m.value}`);
             const result = await client.send(new GetParametersCommand({ Names: names, WithDecryption: true }));
 
             const invalid = result.InvalidParameters ?? [];
             if (invalid.length > 0) {
-                throw new Error(`Invalid SSM parameters: ${invalid.join(", ")}`);
+                throw new SsmError(invalid, "invalid");
             }
 
             const params = result.Parameters ?? [];
             if (params.length === 0) {
-                throw new Error(`SSM parameters not found: ${names.join(", ")}`);
+                throw new SsmError(names, "not_found");
             }
 
-            return params.flatMap((p) => {
+            return params.flatMap((p): SsmEnv[] => {
                 if (p.Name && p.Value != null) {
-                    return [{ key: envKeyBySsmName[p.Name], value: p.Value }];
+                    return [{ key: envKeyBySsmName[p.Name], value: p.Value, type: EnvType.SSM }];
                 }
                 logger.warn(`SSM parameter missing Name or Value: ${p.Name ?? "(unknown)"}`);
                 return [];

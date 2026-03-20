@@ -3,9 +3,9 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { buildDotenv } from "./index.js";
+import { buildDotenv } from "./build.js";
 import { logger } from "./logger.js";
-import type { ResolvedConfig } from "./schema.js";
+import type { ResolvedConfig } from "./index.js";
 
 async function main(): Promise<void> {
     const env = process.env["NODE_ENV"] ?? "dev";

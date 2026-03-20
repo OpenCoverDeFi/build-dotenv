@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { z } from "zod";
 
-import { buildDotenv } from "@/index.js";
-import { defineConfig } from "@/schema.js";
+import { buildDotenv, EnvType } from "@/build.js";
+import { defineConfig } from "@/index.js";
 
 vi.mock("@/logger.js", () => ({
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -69,7 +69,7 @@ describe("buildDotenv", () => {
 
         writeFileSync(join(dir, ".env.dev.example"), "DATABASE_URL=ssm:db-url-dev\nPORT=3000\n");
 
-        fetchSsmMock.mockResolvedValueOnce([{ key: "DATABASE_URL", value: "postgres://localhost/db" }]);
+        fetchSsmMock.mockResolvedValueOnce([{ key: "DATABASE_URL", value: "postgres://localhost/db", type: EnvType.SSM }]);
 
         await buildDotenv(config, "dev", dir);
 
@@ -94,15 +94,15 @@ describe("buildDotenv", () => {
         writeFileSync(join(dir, ".env.dev.example"), "DATABASE_URL=ssm:db-url-dev\nAPI_KEY=ssm:api-key-dev\n");
 
         fetchSsmMock.mockResolvedValueOnce([
-            { key: "DATABASE_URL", value: "pg://host/db" },
-            { key: "API_KEY", value: "secret" },
+            { key: "DATABASE_URL", value: "pg://host/db", type: EnvType.SSM },
+            { key: "API_KEY", value: "secret", type: EnvType.SSM },
         ]);
 
         await buildDotenv(config, "dev", dir);
 
         expect(fetchSsmMock).toHaveBeenCalledWith("myapp", [
-            { envKey: "DATABASE_URL", paramName: "db-url-dev" },
-            { envKey: "API_KEY", paramName: "api-key-dev" },
+            { key: "DATABASE_URL", value: "db-url-dev", type: EnvType.SSM },
+            { key: "API_KEY", value: "api-key-dev", type: EnvType.SSM },
         ]);
     });
 
@@ -190,7 +190,7 @@ describe("buildDotenv", () => {
         await expect(buildDotenv(config, "dev", dir)).rejects.toThrow("Validation failed");
     });
 
-    it("does not call fetchSsmValues when no ssm: prefixes", async () => {
+    it("passes empty ssmRefs when no ssm: prefixes", async () => {
         const config = defineConfig({
             product: "myapp",
             envs: {
@@ -204,6 +204,6 @@ describe("buildDotenv", () => {
 
         await buildDotenv(config, "dev", dir);
 
-        expect(fetchSsmMock).not.toHaveBeenCalled();
+        expect(fetchSsmMock).toHaveBeenCalledWith("myapp", []);
     });
 });

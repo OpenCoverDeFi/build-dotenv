@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-import { fetchSsmValues, type SsmMapping } from "@/ssm.js";
+import { fetchSsmValues } from "@/ssm.js";
+import { EnvType, type SsmEnv } from "@/build.js";
 
 vi.mock("@/logger.js", () => ({
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -35,16 +36,16 @@ describe("fetchSsmValues", () => {
             InvalidParameters: [],
         });
 
-        const mappings: SsmMapping[] = [
-            { envKey: "DATABASE_URL", paramName: "db-password" },
-            { envKey: "API_KEY", paramName: "api-key" },
+        const mappings: SsmEnv[] = [
+            { key: "DATABASE_URL", value: "db-password", type: EnvType.SSM },
+            { key: "API_KEY", value: "api-key", type: EnvType.SSM },
         ];
 
         const result = await fetchSsmValues("myapp", mappings);
 
         expect(result).toEqual([
-            { key: "DATABASE_URL", value: "secret123" },
-            { key: "API_KEY", value: "key456" },
+            { key: "DATABASE_URL", value: "secret123", type: EnvType.SSM },
+            { key: "API_KEY", value: "key456", type: EnvType.SSM },
         ]);
     });
 
@@ -54,15 +55,16 @@ describe("fetchSsmValues", () => {
             InvalidParameters: ["myapp-bad-param"],
         });
 
-        const mappings: SsmMapping[] = [{ envKey: "BAD", paramName: "bad-param" }];
+        const mappings: SsmEnv[] = [{ key: "BAD", value: "bad-param", type: EnvType.SSM }];
 
         await expect(fetchSsmValues("myapp", mappings)).rejects.toThrow("Invalid SSM parameters: myapp-bad-param");
     });
 
     it("batches requests in groups of 10", async () => {
-        const mappings: SsmMapping[] = Array.from({ length: 12 }, (_, i) => ({
-            envKey: `KEY_${i}`,
-            paramName: `key-${i}`,
+        const mappings: SsmEnv[] = Array.from({ length: 12 }, (_, i) => ({
+            key: `KEY_${i}`,
+            value: `key-${i}`,
+            type: EnvType.SSM,
         }));
 
         sendMock.mockResolvedValueOnce({
@@ -84,8 +86,8 @@ describe("fetchSsmValues", () => {
 
         expect(sendMock).toHaveBeenCalledTimes(2);
         expect(result).toHaveLength(12);
-        expect(result.find((p) => p.key === "KEY_0")?.value).toBe("val-0");
-        expect(result.find((p) => p.key === "KEY_11")?.value).toBe("val-11");
+        expect(result.find((e) => e.key === "KEY_0")?.value).toBe("val-0");
+        expect(result.find((e) => e.key === "KEY_11")?.value).toBe("val-11");
     });
 
     it("throws when parameters not found", async () => {
@@ -94,7 +96,7 @@ describe("fetchSsmValues", () => {
             InvalidParameters: [],
         });
 
-        const mappings: SsmMapping[] = [{ envKey: "MISSING", paramName: "missing" }];
+        const mappings: SsmEnv[] = [{ key: "MISSING", value: "missing", type: EnvType.SSM }];
 
         await expect(fetchSsmValues("myapp", mappings)).rejects.toThrow("SSM parameters not found: myapp-missing");
     });
