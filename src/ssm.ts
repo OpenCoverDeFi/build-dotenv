@@ -18,9 +18,10 @@ export async function fetchSsmValues(
 ): Promise<readonly SsmEnv[]> {
     if (mappings.length === 0) return [];
 
-    const envKeyBySsmName: Record<string, string> = Object.fromEntries(
-        mappings.map((m) => [`${product}-${m.value}`, m.key]),
-    );
+    const envKeysBySsmName = mappings.reduce<Record<string, string[]>>((acc, m) => {
+        const ssmName = `${product}-${m.value}`;
+        return { ...acc, [ssmName]: [...(acc[ssmName] ?? []), m.key] };
+    }, {});
 
     const ssm = client ?? new SSMClient();
     const batches = toBatches(mappings, BATCH_SIZE);
@@ -43,11 +44,13 @@ export async function fetchSsmValues(
             }
 
             return params.flatMap((p): SsmEnv[] => {
-                if (p.Name && p.Value != null) {
-                    return [{ key: envKeyBySsmName[p.Name], value: p.Value, type: EnvType.SSM }];
+                const { Name: name, Value: value } = p;
+
+                if (name && value != null) {
+                    return (envKeysBySsmName[name] ?? []).map((key) => ({ key, value, type: EnvType.SSM }));
                 }
 
-                logger.warn(`SSM parameter missing Name or Value: ${p.Name ?? "(unknown)"}`);
+                logger.warn(`SSM parameter missing Name or Value: ${name ?? "(unknown)"}`);
                 return [];
             });
         }),

@@ -18,7 +18,7 @@ describe("defineEnvSchema", () => {
         });
 
         expect(config.product).toBe("myapp");
-        expect(config.envs["dev"].schema).toBeDefined();
+        expect(config.envs["dev"]?.schema).toBeDefined();
     });
 
     it("throws on invalid product name", () => {

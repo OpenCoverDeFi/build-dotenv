@@ -47,7 +47,12 @@ export async function buildDotenv(config: ResolvedConfig, env: string, dir: stri
     const raw = readExampleFile(dir, env);
     const parsed = classifyEntries(raw, envDef.derived);
     const ssmEntries = await fetchSsmValues(config.product, parsed.ssmRefs);
-    const entries = [...parsed.fileEntries, ...ssmEntries, ...parsed.derivedEntries];
+    const entries: EnvEntry[] = [
+        ...parsed.fileEntries,
+        ...ssmEntries,
+        ...parsed.derivedEntries,
+        { key: "PRODUCT", value: config.product, type: EnvType.CONFIG },
+    ];
 
     const validation = validateEntries(envDef.schema, entries);
 
@@ -56,7 +61,6 @@ export async function buildDotenv(config: ResolvedConfig, env: string, dir: stri
         throw error.kind === "missing" ? new ExampleFileError(env, error.keys) : new ValidationError(env, error.issues);
     }
 
-    const allEntries: EnvEntry[] = [...entries, { key: "PRODUCT", value: config.product, type: EnvType.CONFIG }];
-    writeEnvFile(dir, allEntries);
+    writeEnvFile(dir, entries);
     logger.info(`.env created for ${env} in ${dir}`);
 }
