@@ -2,7 +2,9 @@ import { createLogger, format, transports } from "winston";
 
 export const logger = createLogger({
     level: "info",
-    defaultMeta: { service: "config" },
-    format: format.combine(format.timestamp(), format.json()),
+    format: format.combine(
+        format.colorize(),
+        format.printf(({ level, message }) => `${level}: ${message}`),
+    ),
     transports: [new transports.Console()],
 });
