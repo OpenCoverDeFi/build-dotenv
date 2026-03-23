@@ -72,10 +72,16 @@ The tool looks for `.env.{env}.example` first, then falls back to `.env.example`
 ### 3. Run
 
 ```sh
-build-dotenv
+build-dotenv [env]
 ```
 
-Set `NODE_ENV` to select the environment (defaults to `dev`).
+Pass the environment as a CLI argument, or set `NODE_ENV`. Defaults to `dev`.
+
+```sh
+build-dotenv staging    # uses "staging"
+NODE_ENV=prod build-dotenv  # uses "prod"
+build-dotenv            # uses "dev"
+```
 
 This will:
 

@@ -8,7 +8,7 @@ import { logger } from "./logger.js";
 import type { ResolvedConfig } from "./types.js";
 
 async function main(): Promise<void> {
-    const env = process.env["NODE_ENV"] ?? "dev";
+    const env = process.argv[2] ?? process.env["NODE_ENV"] ?? "dev";
     const dir = process.cwd();
 
     const configPath = resolve(dir, "env.config.mjs");
