@@ -246,6 +246,85 @@ describe("buildDotenv", () => {
         expect(fetchSsmMock).toHaveBeenCalledWith("myapp", []);
     });
 
+    it("preserves shell variable references in values", async () => {
+        const config = defineConfig({
+            product: "myapp",
+            envs: {
+                dev: {
+                    schema: z.object({
+                        POSTGRES_DB: z.string(),
+                        POSTGRES_HOST: z.string(),
+                        POSTGRES_PWD: z.string(),
+                        POSTGRES_URL: z.string(),
+                        POSTGRES_USER: z.string(),
+                    }),
+                },
+            },
+        });
+
+        writeFileSync(
+            join(dir, ".env.dev.example"),
+            [
+                "POSTGRES_HOST=localhost",
+                "POSTGRES_DB=mydb",
+                "POSTGRES_USER=user",
+                "POSTGRES_PWD=pass",
+                "POSTGRES_URL=postgres://${POSTGRES_USER}:${POSTGRES_PWD}@${POSTGRES_HOST}/${POSTGRES_DB}",
+            ].join("\n"),
+        );
+
+        await buildDotenv(config, "dev", dir);
+
+        const env = readFileSync(join(dir, ".env"), "utf-8");
+        expect(env).toContain(
+            "POSTGRES_URL=postgres://${POSTGRES_USER}:${POSTGRES_PWD}@${POSTGRES_HOST}/${POSTGRES_DB}",
+        );
+    });
+
+    it("sorts entries alphabetically in output", async () => {
+        const config = defineConfig({
+            product: "myapp",
+            envs: {
+                dev: {
+                    schema: z.object({
+                        ZEBRA: z.string(),
+                        ALPHA: z.string(),
+                        MIDDLE: z.string(),
+                    }),
+                },
+            },
+        });
+
+        writeFileSync(join(dir, ".env.dev.example"), "ZEBRA=z\nALPHA=a\nMIDDLE=m\n");
+
+        await buildDotenv(config, "dev", dir);
+
+        const env = readFileSync(join(dir, ".env"), "utf-8");
+        const keys = env
+            .split("\n")
+            .filter((l) => l.includes("="))
+            .map((l) => l.split("=")[0]);
+        expect(keys).toEqual(["ALPHA", "MIDDLE", "PRODUCT", "ZEBRA"]);
+    });
+
+    it("includes PRODUCT from config in output", async () => {
+        const config = defineConfig({
+            product: "myapp",
+            envs: {
+                dev: {
+                    schema: z.object({ FOO: z.string() }),
+                },
+            },
+        });
+
+        writeFileSync(join(dir, ".env.dev.example"), "FOO=bar\n");
+
+        await buildDotenv(config, "dev", dir);
+
+        const env = readFileSync(join(dir, ".env"), "utf-8");
+        expect(env).toContain("PRODUCT=myapp");
+    });
+
     it("writes empty file for no entries", async () => {
         const config = defineConfig({
             product: "myapp",
@@ -260,6 +339,6 @@ describe("buildDotenv", () => {
         await buildDotenv(config, "dev", dir);
 
         const content = readFileSync(join(dir, ".env"), "utf-8");
-        expect(content).toBe("");
+        expect(content).toBe("PRODUCT=myapp\n");
     });
 });

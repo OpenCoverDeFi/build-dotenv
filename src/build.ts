@@ -7,7 +7,7 @@ import { ConfigError, ExampleFileError, ValidationError } from "./errors.js";
 import { logger } from "./logger.js";
 import { classifyEntries } from "./parse.js";
 import { fetchSsmValues } from "./ssm.js";
-import type { EnvEntry, ResolvedConfig, ResolvedEnvDef } from "./types.js";
+import { EnvType, type EnvEntry, type ResolvedConfig, type ResolvedEnvDef } from "./types.js";
 import { validateEntries } from "./validate.js";
 
 // ── File I/O ────────────────────────────────────────────────────
@@ -26,7 +26,8 @@ function readExampleFile(dir: string, env: string): Record<string, string> {
 }
 
 function writeEnvFile(dir: string, entries: readonly EnvEntry[]): void {
-    const record = Object.fromEntries(entries.map((e) => [e.key, e.value]));
+    const sorted = [...entries].sort((a, b) => a.key.localeCompare(b.key));
+    const record = Object.fromEntries(sorted.map((e) => [e.key, e.value]));
     writeFileSync(join(dir, ".env"), stringify(record));
 }
 
@@ -53,6 +54,7 @@ export async function buildDotenv(config: ResolvedConfig, env: string, dir: stri
             : new ValidationError(env, error.issues);
     }
 
-    writeEnvFile(dir, entries);
+    const allEntries: EnvEntry[] = [...entries, { key: "PRODUCT", value: config.product, type: EnvType.CONFIG }];
+    writeEnvFile(dir, allEntries);
     logger.info(`.env created for ${env} in ${dir}`);
 }

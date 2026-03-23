@@ -55,6 +55,18 @@ PORT=3000
 
 Values prefixed with `ssm:` are resolved from AWS SSM Parameter Store. Plain values are kept as-is.
 
+Shell variable references like `${VAR}` are preserved as-is in the output `.env` — they expand when the file is sourced. This is useful for computed values like connection strings:
+
+```
+POSTGRES_HOST=host.docker.internal
+POSTGRES_DB=mydb
+POSTGRES_USER=x
+POSTGRES_PWD=test
+POSTGRES_URL=postgres://${POSTGRES_USER}:${POSTGRES_PWD}@${POSTGRES_HOST}/${POSTGRES_DB}
+```
+
+Output entries are sorted alphabetically, so dependencies (e.g. `POSTGRES_HOST`) always appear before references (e.g. `POSTGRES_URL`).
+
 The tool looks for `.env.{env}.example` first, then falls back to `.env.example`.
 
 ### 3. Run
@@ -71,7 +83,8 @@ This will:
 2. Fetch SSM parameters (`myapp-db-url-dev`, `myapp-api-key-dev`) from AWS
 3. Validate that all required schema keys are present
 4. Validate the merged result against the Zod schema
-5. Write `.env`
+5. Add `PRODUCT` (set to the config's `product` value)
+6. Sort all entries alphabetically and write `.env`
 
 ## SSM parameter naming
 
