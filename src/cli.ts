@@ -26,7 +26,7 @@ async function main(): Promise<void> {
     const awsProfile = process.env["AWS_PROFILE"];
 
     if (awsProfile && !awsProfile.startsWith(`${config.product}-`)) {
-        logger.error(
+        throw new Error(
             `AWS_PROFILE "${awsProfile}" does not match product "${config.product}" (expected "${config.product}-*")`,
         );
     }
