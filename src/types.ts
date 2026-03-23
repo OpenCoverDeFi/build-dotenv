@@ -65,5 +65,5 @@ export type ResolvedEnvDef = Readonly<{
 
 export type ResolvedConfig = Readonly<{
     product: string;
-    envs: Readonly<Record<string, ResolvedEnvDef>>;
+    envs: Readonly<Partial<Record<string, ResolvedEnvDef>>>;
 }>;

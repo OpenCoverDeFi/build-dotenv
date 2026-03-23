@@ -1,0 +1,7 @@
+#!/bin/sh
+
+set -e
+
+pnpm knip
+
+pnpm lint-staged

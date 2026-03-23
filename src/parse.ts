@@ -7,7 +7,10 @@ export function classifyEntries(
     const { fileEntries, ssmRefs } = Object.entries(raw).reduce<{ fileEntries: FileEnv[]; ssmRefs: SsmEnv[] }>(
         (acc, [key, value]) =>
             value.startsWith(SSM_PREFIX)
-                ? { ...acc, ssmRefs: [...acc.ssmRefs, { key, value: value.slice(SSM_PREFIX.length), type: EnvType.SSM }] }
+                ? {
+                      ...acc,
+                      ssmRefs: [...acc.ssmRefs, { key, value: value.slice(SSM_PREFIX.length), type: EnvType.SSM }],
+                  }
                 : { ...acc, fileEntries: [...acc.fileEntries, { key, value, type: EnvType.FILE }] },
         { fileEntries: [], ssmRefs: [] },
     );

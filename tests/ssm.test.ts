@@ -57,22 +57,22 @@ describe("fetchSsmValues", () => {
 
     it("batches requests in groups of 10", async () => {
         const mappings: SsmEnv[] = Array.from({ length: 12 }, (_, i) => ({
-            key: `KEY_${i}`,
-            value: `key-${i}`,
+            key: `KEY_${String(i)}`,
+            value: `key-${String(i)}`,
             type: EnvType.SSM,
         }));
 
         sendMock.mockResolvedValueOnce({
             Parameters: Array.from({ length: 10 }, (_, i) => ({
-                Name: `myapp-key-${i}`,
-                Value: `val-${i}`,
+                Name: `myapp-key-${String(i)}`,
+                Value: `val-${String(i)}`,
             })),
             InvalidParameters: [],
         });
         sendMock.mockResolvedValueOnce({
             Parameters: Array.from({ length: 2 }, (_, i) => ({
-                Name: `myapp-key-${10 + i}`,
-                Value: `val-${10 + i}`,
+                Name: `myapp-key-${String(10 + i)}`,
+                Value: `val-${String(10 + i)}`,
             })),
             InvalidParameters: [],
         });

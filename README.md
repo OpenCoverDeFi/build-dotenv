@@ -16,10 +16,10 @@ Create `env.config.mjs` in your project root:
 
 ```js
 import { execSync } from "node:child_process";
-import { defineConfig } from "@OpenCoverDeFi/build-dotenv";
+import { defineEnvSchema } from "@OpenCoverDeFi/build-dotenv";
 import { z } from "zod";
 
-export default defineConfig({
+export default defineEnvSchema({
   product: "myapp",
   envs: {
     dev: {
@@ -96,26 +96,29 @@ This will:
 
 SSM parameter names are constructed as `{product}-{paramName}`:
 
-| Example file value | SSM parameter name |
-| --- | --- |
-| `ssm:db-url-dev` | `myapp-db-url-dev` |
-| `ssm:api-key-dev` | `myapp-api-key-dev` |
+| Example file value | SSM parameter name  |
+| ------------------ | ------------------- |
+| `ssm:db-url-dev`   | `myapp-db-url-dev`  |
+| `ssm:api-key-dev`  | `myapp-api-key-dev` |
 
 AWS credentials follow the default credential chain. Set `AWS_PROFILE` to select a profile.
 
 ## API
 
-### `defineConfig(config: EnvConfig): ResolvedConfig`
+### `defineEnvSchema(config: EnvConfig): ResolvedConfig`
 
 Validates and returns a frozen config object.
 
 ```ts
 type EnvConfig = {
   product: string;
-  envs: Record<string, {
-    schema: ZodObject;
-    derived?: Record<string, string>;
-  }>;
+  envs: Record<
+    string,
+    {
+      schema: ZodObject;
+      derived?: Record<string, string>;
+    }
+  >;
 };
 ```
 

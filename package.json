@@ -2,7 +2,7 @@
   "name": "@OpenCoverDeFi/build-dotenv",
   "version": "1.0.0",
   "type": "module",
-  "private": true,
+  "private": false,
   "description": "Zod-validated env builder — resolves .env example files with AWS SSM parameters and writes .env files.",
   "author": {
     "name": "OpenCover",
@@ -56,18 +56,16 @@
   "devDependencies": {
     "@changesets/changelog-github": "^0.5.2",
     "@changesets/cli": "^2.29.8",
-    "@opencover/eslint-config-opencover": "^2.0.5",
     "@types/node": "^22.0.0",
-    "@vitest/coverage-v8": "^4.0.16",
     "eslint": "^9.39.2",
-    "eslint-config-flat-gitignore": "^2.1.0",
+    "eslint-config-opencover": "3.0.7",
     "husky": "^9.1.7",
+    "jiti": "^2.6.1",
     "knip": "^5.80.2",
     "lint-staged": "^16.2.7",
     "prettier": "^3.7.4",
     "tsc-alias": "^1.8.16",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.20.0",
     "vitest": "^4.0.16"
   },
   "publishConfig": {

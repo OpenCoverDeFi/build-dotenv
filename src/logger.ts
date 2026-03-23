@@ -4,7 +4,7 @@ export const logger = createLogger({
     level: "info",
     format: format.combine(
         format.colorize(),
-        format.printf(({ level, message }) => `${level}: ${message}`),
+        format.printf(({ level, message }) => `${level}: ${String(message)}`),
     ),
     transports: [new transports.Console()],
 });

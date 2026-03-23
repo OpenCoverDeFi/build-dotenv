@@ -1,7 +1,7 @@
 import { ConfigError } from "./errors.js";
 import type { EnvConfig, ResolvedConfig } from "./types.js";
 
-export function defineConfig(config: EnvConfig): ResolvedConfig {
+export function defineEnvSchema(config: EnvConfig): ResolvedConfig {
     const { product, envs } = config;
 
     if (!/^[a-z0-9]+$/.test(product)) {

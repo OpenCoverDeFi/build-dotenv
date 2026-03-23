@@ -1,11 +1,11 @@
 import { describe, it, expect } from "vitest";
 import { z } from "zod";
 
-import { defineConfig } from "@/config.js";
+import { defineEnvSchema } from "@/config.js";
 
-describe("defineConfig", () => {
+describe("defineEnvSchema", () => {
     it("returns resolved config for valid input", () => {
-        const config = defineConfig({
+        const config = defineEnvSchema({
             product: "myapp",
             envs: {
                 dev: {
@@ -18,12 +18,12 @@ describe("defineConfig", () => {
         });
 
         expect(config.product).toBe("myapp");
-        expect(config.envs["dev"]!.schema).toBeDefined();
+        expect(config.envs["dev"].schema).toBeDefined();
     });
 
     it("throws on invalid product name", () => {
         expect(() =>
-            defineConfig({
+            defineEnvSchema({
                 product: "My App",
                 envs: {},
             }),
@@ -32,7 +32,7 @@ describe("defineConfig", () => {
 
     it("throws on product name with hyphens", () => {
         expect(() =>
-            defineConfig({
+            defineEnvSchema({
                 product: "my-app",
                 envs: {},
             }),
@@ -45,7 +45,7 @@ describe("defineConfig", () => {
             PORT: z.coerce.number(),
         });
 
-        const config = defineConfig({
+        const config = defineEnvSchema({
             product: "myapp",
             envs: {
                 dev: { schema },

@@ -31,11 +31,13 @@ export async function fetchSsmValues(
             const result = await ssm.send(new GetParametersCommand({ Names: names, WithDecryption: true }));
 
             const invalid = result.InvalidParameters ?? [];
+
             if (invalid.length > 0) {
                 throw new SsmError(invalid, "invalid");
             }
 
             const params = result.Parameters ?? [];
+
             if (params.length === 0) {
                 throw new SsmError(names, "not_found");
             }
@@ -44,6 +46,7 @@ export async function fetchSsmValues(
                 if (p.Name && p.Value != null) {
                     return [{ key: envKeyBySsmName[p.Name], value: p.Value, type: EnvType.SSM }];
                 }
+
                 logger.warn(`SSM parameter missing Name or Value: ${p.Name ?? "(unknown)"}`);
                 return [];
             });

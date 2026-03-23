@@ -57,10 +57,7 @@ describe("validateEntries", () => {
     it("returns schema error for invalid values", () => {
         const schema = z.object({ PORT: z.coerce.number() });
         const result = validateEntries(schema, [file("PORT", "not-a-number")]);
-        expect(result.ok).toBe(false);
-        if (!result.ok) {
-            expect(result.error.kind).toBe("schema");
-        }
+        expect(result).toMatchObject({ ok: false, error: { kind: "schema" } });
     });
 
     it("allows extra keys via loose", () => {

@@ -4,8 +4,6 @@
 
 # Dependency directories
 node_modules
-yarn-error.log*
-pnpm-error.log*
 
 # Test directories
 coverage
@@ -25,5 +23,11 @@ target
 
 # pnpm 
 pnpm-store
+pnpm-error.log*
 yarn.lock
 package-lock.json
+
+# ai 
+.claude/
+.cursor/
+.codex/
