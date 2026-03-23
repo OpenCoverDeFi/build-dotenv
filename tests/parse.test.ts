@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 
-import { classifyEntries, mergeEntries } from "@/parse.js";
+import { classifyEntries } from "@/parse.js";
 import { EnvType } from "@/types.js";
 
 describe("classifyEntries", () => {
@@ -28,28 +28,16 @@ describe("classifyEntries", () => {
         expect(result.ssmRefs).toEqual([{ key: "DATABASE_URL", value: "db-url-dev", type: EnvType.SSM }]);
     });
 
+    it("classifies derived values as CONFIG entries", () => {
+        const result = classifyEntries({ FOO: "bar" }, { UID: "1000" });
+        expect(result.fileEntries).toEqual([{ key: "FOO", value: "bar", type: EnvType.FILE }]);
+        expect(result.derivedEntries).toEqual([{ key: "UID", value: "1000", type: EnvType.CONFIG }]);
+    });
+
     it("returns empty arrays for empty input", () => {
         const result = classifyEntries({});
         expect(result.fileEntries).toEqual([]);
         expect(result.ssmRefs).toEqual([]);
-    });
-});
-
-describe("mergeEntries", () => {
-    it("combines file, ssm, and config entries", () => {
-        const result = mergeEntries(
-            [{ key: "FOO", value: "bar", type: EnvType.FILE }],
-            [{ key: "DB", value: "pg://host", type: EnvType.SSM }],
-            { UID: "1000" },
-        );
-        expect(result).toEqual([
-            { key: "FOO", value: "bar", type: EnvType.FILE },
-            { key: "DB", value: "pg://host", type: EnvType.SSM },
-            { key: "UID", value: "1000", type: EnvType.CONFIG },
-        ]);
-    });
-
-    it("handles empty inputs", () => {
-        expect(mergeEntries([], [], {})).toEqual([]);
+        expect(result.derivedEntries).toEqual([]);
     });
 });

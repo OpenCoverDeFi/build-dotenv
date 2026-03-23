@@ -33,15 +33,24 @@ export type EnvEntry = FileEnv | SsmEnv | ConfigEnv;
 export type ParseResult = Readonly<{
     fileEntries: readonly FileEnv[];
     ssmRefs: readonly SsmEnv[];
+    derivedEntries: readonly ConfigEnv[];
 }>;
 
 export const SSM_PREFIX = "ssm:";
+
+export type Result<T, E> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: E };
+
+export type ValidationIssue = Readonly<{ path: string; message: string }>;
+
+export type ValidationFailure =
+    | { readonly kind: "missing"; readonly keys: readonly string[] }
+    | { readonly kind: "schema"; readonly issues: readonly ValidationIssue[] };
 
 // ── Config types ────────────────────────────────────────────────
 
 export type EnvDef = {
     schema: ZodObject;
-    values?: Record<string, string>;
+    derived?: Record<string, string>;
 };
 
 export type EnvConfig = {
@@ -51,7 +60,7 @@ export type EnvConfig = {
 
 export type ResolvedEnvDef = Readonly<{
     schema: ZodObject;
-    values: Readonly<Record<string, string>>;
+    derived?: Readonly<Record<string, string>>;
 }>;
 
 export type ResolvedConfig = Readonly<{

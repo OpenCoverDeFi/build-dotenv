@@ -1,10 +1,9 @@
 import type { ZodObject } from "zod";
 
+import type { EnvEntry, Result, ValidationFailure } from "./types.js";
+
 export function getRequiredKeys(schema: ZodObject): readonly string[] {
-    const schemaShape = schema.shape as Record<string, { safeParse: (value: unknown) => { success: boolean } }>;
-    return Object.entries(schemaShape)
-        .filter(([, fieldSchema]) => !fieldSchema.safeParse(undefined).success)
-        .map(([key]) => key);
+    return Object.keys(schema.shape).filter((key) => !schema.shape[key].isOptional());
 }
 
 export function checkMissingKeys(requiredKeys: readonly string[], presentKeys: readonly string[]): readonly string[] {
@@ -12,17 +11,27 @@ export function checkMissingKeys(requiredKeys: readonly string[], presentKeys: r
     return requiredKeys.filter((k) => !present.has(k));
 }
 
-export function validateRecord(
+export function validateEntries(
     schema: ZodObject,
-    record: Record<string, string>,
-): { success: true } | { success: false; issues: readonly { path: string; message: string }[] } {
-    const result = schema.passthrough().safeParse(record);
-    if (result.success) {
-        return { success: true };
+    entries: readonly EnvEntry[],
+): Result<Record<string, string>, ValidationFailure> {
+    const missing = checkMissingKeys(
+        getRequiredKeys(schema),
+        entries.map((e) => e.key),
+    );
+    if (missing.length > 0) {
+        return { ok: false, error: { kind: "missing", keys: missing } };
     }
-    const issues = result.error.issues.map((issue) => ({
-        path: issue.path.join("."),
-        message: issue.message,
-    }));
-    return { success: false, issues };
+
+    const record = Object.fromEntries(entries.map((e) => [e.key, e.value]));
+    const result = schema.loose().safeParse(record);
+    if (!result.success) {
+        const issues = result.error.issues.map((issue) => ({
+            path: issue.path.join("."),
+            message: issue.message,
+        }));
+        return { ok: false, error: { kind: "schema", issues } };
+    }
+
+    return { ok: true, value: record };
 }

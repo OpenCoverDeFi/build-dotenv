@@ -1,37 +1,20 @@
-import {
-    EnvType,
-    SSM_PREFIX,
-    type ConfigEnv,
-    type EnvEntry,
-    type FileEnv,
-    type ParseResult,
-    type SsmEnv,
-} from "./types.js";
+import { EnvType, SSM_PREFIX, type ConfigEnv, type FileEnv, type ParseResult, type SsmEnv } from "./types.js";
 
-export function classifyEntries(raw: Record<string, string>): ParseResult {
-    const fileEntries: FileEnv[] = [];
-    const ssmRefs: SsmEnv[] = [];
-
-    for (const [key, value] of Object.entries(raw)) {
-        if (value.startsWith(SSM_PREFIX)) {
-            ssmRefs.push({ key, value: value.slice(SSM_PREFIX.length), type: EnvType.SSM });
-        } else {
-            fileEntries.push({ key, value, type: EnvType.FILE });
-        }
-    }
-
-    return { fileEntries, ssmRefs };
-}
-
-export function mergeEntries(
-    fileEntries: readonly FileEnv[],
-    ssmEntries: readonly SsmEnv[],
-    configValues: Readonly<Record<string, string>>,
-): readonly EnvEntry[] {
-    const configEntries: ConfigEnv[] = Object.entries(configValues).map(([key, value]) => ({
+export function classifyEntries(
+    raw: Record<string, string>,
+    derived: Readonly<Record<string, string>> = {},
+): ParseResult {
+    const { fileEntries, ssmRefs } = Object.entries(raw).reduce<{ fileEntries: FileEnv[]; ssmRefs: SsmEnv[] }>(
+        (acc, [key, value]) =>
+            value.startsWith(SSM_PREFIX)
+                ? { ...acc, ssmRefs: [...acc.ssmRefs, { key, value: value.slice(SSM_PREFIX.length), type: EnvType.SSM }] }
+                : { ...acc, fileEntries: [...acc.fileEntries, { key, value, type: EnvType.FILE }] },
+        { fileEntries: [], ssmRefs: [] },
+    );
+    const derivedEntries: ConfigEnv[] = Object.entries(derived).map(([key, value]) => ({
         key,
         value,
         type: EnvType.CONFIG,
     }));
-    return [...fileEntries, ...ssmEntries, ...configEntries];
+    return { fileEntries, ssmRefs, derivedEntries };
 }

@@ -162,7 +162,7 @@ describe("buildDotenv", () => {
                         FOO: z.string(),
                         POSTGRES_UID: z.string(),
                     }),
-                    values: { POSTGRES_UID: "1000" },
+                    derived: { POSTGRES_UID: "1000" },
                 },
             },
         });
@@ -244,25 +244,6 @@ describe("buildDotenv", () => {
         await buildDotenv(config, "dev", dir);
 
         expect(fetchSsmMock).toHaveBeenCalledWith("myapp", []);
-    });
-
-    it("returns resolved record", async () => {
-        const config = defineConfig({
-            product: "myapp",
-            envs: {
-                dev: {
-                    schema: z.object({
-                        FOO: z.string(),
-                        BAZ: z.string(),
-                    }),
-                },
-            },
-        });
-
-        writeFileSync(join(dir, ".env.dev.example"), "FOO=bar\nBAZ=qux\n");
-
-        const result = await buildDotenv(config, "dev", dir);
-        expect(result).toEqual({ FOO: "bar", BAZ: "qux" });
     });
 
     it("writes empty file for no entries", async () => {

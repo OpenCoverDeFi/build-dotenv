@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { z } from "zod";
 
-import { checkMissingKeys, getRequiredKeys, validateRecord } from "@/validate.js";
+import { EnvType, type FileEnv } from "@/types.js";
+import { checkMissingKeys, getRequiredKeys, validateEntries } from "@/validate.js";
+
+const file = (key: string, value: string): FileEnv => ({ key, value, type: EnvType.FILE });
 
 describe("getRequiredKeys", () => {
     it("returns required keys from schema", () => {
@@ -38,23 +41,31 @@ describe("checkMissingKeys", () => {
     });
 });
 
-describe("validateRecord", () => {
-    it("returns success for valid record", () => {
+describe("validateEntries", () => {
+    it("returns ok with record for valid entries", () => {
         const schema = z.object({ FOO: z.string() });
-        expect(validateRecord(schema, { FOO: "bar" })).toEqual({ success: true });
+        const result = validateEntries(schema, [file("FOO", "bar")]);
+        expect(result).toEqual({ ok: true, value: { FOO: "bar" } });
     });
 
-    it("returns issues for invalid record", () => {
+    it("returns missing error when required keys absent", () => {
+        const schema = z.object({ FOO: z.string(), BAR: z.string() });
+        const result = validateEntries(schema, [file("FOO", "bar")]);
+        expect(result).toEqual({ ok: false, error: { kind: "missing", keys: ["BAR"] } });
+    });
+
+    it("returns schema error for invalid values", () => {
         const schema = z.object({ PORT: z.coerce.number() });
-        const result = validateRecord(schema, { PORT: "not-a-number" });
-        expect(result.success).toBe(false);
-        if (!result.success) {
-            expect(result.issues.length).toBeGreaterThan(0);
+        const result = validateEntries(schema, [file("PORT", "not-a-number")]);
+        expect(result.ok).toBe(false);
+        if (!result.ok) {
+            expect(result.error.kind).toBe("schema");
         }
     });
 
-    it("allows extra keys via passthrough", () => {
+    it("allows extra keys via loose", () => {
         const schema = z.object({ FOO: z.string() });
-        expect(validateRecord(schema, { FOO: "bar", EXTRA: "val" })).toEqual({ success: true });
+        const result = validateEntries(schema, [file("FOO", "bar"), file("EXTRA", "val")]);
+        expect(result.ok).toBe(true);
     });
 });

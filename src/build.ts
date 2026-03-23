@@ -5,10 +5,10 @@ import { parse, stringify } from "envfile";
 
 import { ConfigError, ExampleFileError, ValidationError } from "./errors.js";
 import { logger } from "./logger.js";
-import { classifyEntries, mergeEntries } from "./parse.js";
+import { classifyEntries } from "./parse.js";
 import { fetchSsmValues } from "./ssm.js";
 import type { EnvEntry, ResolvedConfig, ResolvedEnvDef } from "./types.js";
-import { checkMissingKeys, getRequiredKeys, validateRecord } from "./validate.js";
+import { validateEntries } from "./validate.js";
 
 // ── File I/O ────────────────────────────────────────────────────
 
@@ -32,7 +32,7 @@ function writeEnvFile(dir: string, entries: readonly EnvEntry[]): void {
 
 // ── Public API ──────────────────────────────────────────────────
 
-export async function buildDotenv(config: ResolvedConfig, env: string, dir: string): Promise<Record<string, string>> {
+export async function buildDotenv(config: ResolvedConfig, env: string, dir: string): Promise<void> {
     const envDef: ResolvedEnvDef | undefined = config.envs[env];
     if (!envDef) {
         throw new ConfigError(
@@ -41,29 +41,18 @@ export async function buildDotenv(config: ResolvedConfig, env: string, dir: stri
     }
 
     const raw = readExampleFile(dir, env);
-    const parsed = classifyEntries(raw);
-
-    const requiredKeys = getRequiredKeys(envDef.schema);
-    const presentKeys = [
-        ...parsed.fileEntries.map((e) => e.key),
-        ...parsed.ssmRefs.map((r) => r.key),
-        ...Object.keys(envDef.values),
-    ];
-    const missing = checkMissingKeys(requiredKeys, presentKeys);
-    if (missing.length > 0) {
-        throw new ExampleFileError(env, missing);
-    }
-
+    const parsed = classifyEntries(raw, envDef.derived);
     const ssmEntries = await fetchSsmValues(config.product, parsed.ssmRefs);
-    const entries = mergeEntries(parsed.fileEntries, ssmEntries, envDef.values);
+    const entries = [...parsed.fileEntries, ...ssmEntries, ...parsed.derivedEntries];
 
-    const record = Object.fromEntries(entries.map((e) => [e.key, e.value]));
-    const validation = validateRecord(envDef.schema, record);
-    if (!validation.success) {
-        throw new ValidationError(env, validation.issues);
+    const validation = validateEntries(envDef.schema, entries);
+    if (!validation.ok) {
+        const { error } = validation;
+        throw error.kind === "missing"
+            ? new ExampleFileError(env, error.keys)
+            : new ValidationError(env, error.issues);
     }
 
     writeEnvFile(dir, entries);
     logger.info(`.env created for ${env} in ${dir}`);
-    return record;
 }

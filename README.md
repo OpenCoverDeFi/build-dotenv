@@ -30,7 +30,7 @@ export default defineConfig({
         POSTGRES_UID: z.string(),
         POSTGRES_GID: z.string(),
       }),
-      values: {
+      derived: {
         POSTGRES_UID: execSync("id -u").toString().trim(),
         POSTGRES_GID: execSync("id -g").toString().trim(),
       },
@@ -41,7 +41,7 @@ export default defineConfig({
 
 `product` must be lowercase alphanumeric. Each environment gets its own Zod schema.
 
-`values` are optional runtime key-value pairs that get merged into the final `.env`. They don't need to appear in the example file — useful for values derived from the host system.
+`derived` are optional runtime key-value pairs that get merged into the final `.env`. They don't need to appear in the example file — useful for values resolved dynamically (e.g. host UIDs, computed database names).
 
 ### 2. Create an example file
 
@@ -67,12 +67,11 @@ Set `NODE_ENV` to select the environment (defaults to `dev`).
 
 This will:
 
-1. Parse `.env.dev.example`
-2. Validate that all schema keys are present (in the file or in `values`)
-3. Fetch SSM parameters (`myapp-db-url-dev`, `myapp-api-key-dev`) from AWS
-4. Merge file values, resolved SSM values, and user-supplied `values`
-5. Validate the merged result against the Zod schema
-6. Write `.env`
+1. Parse `.env.dev.example` and classify entries (file values, SSM refs, derived values)
+2. Fetch SSM parameters (`myapp-db-url-dev`, `myapp-api-key-dev`) from AWS
+3. Validate that all required schema keys are present
+4. Validate the merged result against the Zod schema
+5. Write `.env`
 
 ## SSM parameter naming
 
@@ -96,7 +95,7 @@ type EnvConfig = {
   product: string;
   envs: Record<string, {
     schema: ZodObject;
-    values?: Record<string, string>;
+    derived?: Record<string, string>;
   }>;
 };
 ```
