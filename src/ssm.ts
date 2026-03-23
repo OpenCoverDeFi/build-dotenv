@@ -16,8 +16,6 @@ export async function fetchSsmValues(
     mappings: readonly SsmEnv[],
     client?: SSMClient,
 ): Promise<readonly SsmEnv[]> {
-    logger.info(`AWS_PROFILE=${process.env["AWS_PROFILE"] ?? "(not set)"}`);
-
     if (mappings.length === 0) return [];
 
     const envKeyBySsmName: Record<string, string> = Object.fromEntries(

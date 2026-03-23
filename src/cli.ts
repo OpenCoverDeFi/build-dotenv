@@ -20,6 +20,14 @@ async function main(): Promise<void> {
     }
     const config = (mod as { default: ResolvedConfig }).default;
 
+    const awsProfile = process.env["AWS_PROFILE"];
+    if (awsProfile && !awsProfile.startsWith(`${config.product}-`)) {
+        logger.error(`AWS_PROFILE "${awsProfile}" does not match product "${config.product}" (expected "${config.product}-*")`);
+    }
+    if (awsProfile && !awsProfile.endsWith(`-${env}`)) {
+        logger.warn(`AWS_PROFILE "${awsProfile}" does not match environment "${env}" (expected "*-${env}")`);
+    }
+
     await buildDotenv(config, env, dir);
 }
 
