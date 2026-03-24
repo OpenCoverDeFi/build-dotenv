@@ -1,10 +1,9 @@
 import { GetParametersCommand, SSMClient } from "@aws-sdk/client-ssm";
 
-import { SsmError } from "./errors.js";
 import { logger } from "./logger.js";
+import { SsmError } from "./errors.js";
 import { EnvType, type SsmEnv } from "./types.js";
 
-// AWS GetParameters API limit
 const BATCH_SIZE = 10;
 
 function toBatches<T>(items: readonly T[], size: number): T[][] {

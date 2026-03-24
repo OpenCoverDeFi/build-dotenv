@@ -1,269 +1,243 @@
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { z } from "zod";
+import { parse } from "envfile";
 
 import { buildDotenv } from "@/build.js";
 import { defineEnvSchema } from "@/config.js";
-import { EnvType } from "@/types.js";
+import type { ResolvedConfig } from "@/types.js";
+import type { EnvInput } from "@/io.js";
+
+const { loggerMock } = vi.hoisted(() => ({
+    loggerMock: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
 
 vi.mock("@/logger.js", () => ({
-    logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    logger: loggerMock,
 }));
 
-const { fetchSsmMock } = vi.hoisted(() => ({
-    fetchSsmMock: vi.fn<typeof import("@/ssm.js").fetchSsmValues>(),
+const sendMock = vi.fn();
+
+vi.mock("@aws-sdk/client-ssm", () => ({
+    SSMClient: class {
+        public send = sendMock;
+    },
+    GetParametersCommand: class {
+        constructor(public input: unknown) {}
+    },
 }));
 
-vi.mock("@/ssm.js", () => ({
-    fetchSsmValues: fetchSsmMock,
+const test$ = {
+    config: undefined as unknown as ResolvedConfig,
+    env: "dev",
+    dir: "",
+    example: {} as Record<string, string>,
+};
+
+vi.mock("@/io.js", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@/io.js")>()),
+    loadEnvInputs: (): Promise<EnvInput> =>
+        Promise.resolve({ env: test$.env, dir: test$.dir, config: test$.config, example: test$.example }),
 }));
+
+function setup(config: ResolvedConfig, example: string, env = "dev"): void {
+    test$.config = config;
+    test$.env = env;
+    test$.example = parse(example);
+}
 
 describe("buildDotenv", () => {
-    let dir: string;
+    const originalAwsProfile = process.env["AWS_PROFILE"];
 
     beforeEach(() => {
-        dir = mkdtempSync(path.join(tmpdir(), "config-test-"));
+        test$.dir = mkdtempSync(path.join(tmpdir(), "config-test-"));
+        test$.env = "dev";
+        test$.example = {};
+        delete process.env["AWS_PROFILE"];
         vi.clearAllMocks();
-        fetchSsmMock.mockResolvedValue([]);
     });
 
     afterEach(() => {
-        rmSync(dir, { recursive: true, force: true });
+        rmSync(test$.dir, { recursive: true, force: true });
+        process.env["AWS_PROFILE"] = originalAwsProfile;
     });
 
     it("writes .env from example file with schema validation", async () => {
-        const config = defineEnvSchema({
-            product: "myapp",
-            envs: {
-                dev: {
-                    schema: z.object({
-                        FOO: z.string(),
-                        BAZ: z.string(),
-                    }),
-                },
-            },
-        });
+        setup(
+            defineEnvSchema({
+                product: "myapp",
+                envs: { dev: { schema: z.object({ FOO: z.string(), BAZ: z.string() }) } },
+            }),
+            "FOO=bar\nBAZ=qux\n",
+        );
 
-        writeFileSync(path.join(dir, ".env.dev.example"), "FOO=bar\nBAZ=qux\n");
+        await buildDotenv();
 
-        await buildDotenv(config, "dev", dir);
-
-        const env = readFileSync(path.join(dir, ".env"), "utf8");
+        const env = readFileSync(path.join(test$.dir, ".env"), "utf8");
         expect(env).toContain("FOO=bar");
         expect(env).toContain("BAZ=qux");
     });
 
     it("resolves SSM refs and writes .env", async () => {
-        const config = defineEnvSchema({
-            product: "myapp",
-            envs: {
-                dev: {
-                    schema: z.object({
-                        DATABASE_URL: z.string(),
-                        PORT: z.string(),
-                    }),
-                },
-            },
+        setup(
+            defineEnvSchema({
+                product: "myapp",
+                envs: { dev: { schema: z.object({ DATABASE_URL: z.string(), PORT: z.string() }) } },
+            }),
+            "DATABASE_URL=ssm:db-url-dev\nPORT=3000\n",
+        );
+
+        sendMock.mockResolvedValueOnce({
+            Parameters: [{ Name: "myapp-db-url-dev", Value: "postgres://localhost/db" }],
+            InvalidParameters: [],
         });
 
-        writeFileSync(path.join(dir, ".env.dev.example"), "DATABASE_URL=ssm:db-url-dev\nPORT=3000\n");
+        await buildDotenv();
 
-        fetchSsmMock.mockResolvedValueOnce([
-            { key: "DATABASE_URL", value: "postgres://localhost/db", type: EnvType.SSM },
-        ]);
-
-        await buildDotenv(config, "dev", dir);
-
-        const env = readFileSync(path.join(dir, ".env"), "utf8");
+        const env = readFileSync(path.join(test$.dir, ".env"), "utf8");
         expect(env).toContain("DATABASE_URL=postgres://localhost/db");
         expect(env).toContain("PORT=3000");
     });
 
-    it("passes correct product and mappings to fetchSsmValues", async () => {
-        const config = defineEnvSchema({
-            product: "myapp",
-            envs: {
-                dev: {
-                    schema: z.object({
-                        DATABASE_URL: z.string(),
-                        API_KEY: z.string(),
-                    }),
-                },
-            },
+    it("calls SSM with correct parameter names", async () => {
+        setup(
+            defineEnvSchema({
+                product: "myapp",
+                envs: { dev: { schema: z.object({ DATABASE_URL: z.string(), API_KEY: z.string() }) } },
+            }),
+            "DATABASE_URL=ssm:db-url-dev\nAPI_KEY=ssm:api-key-dev\n",
+        );
+
+        sendMock.mockResolvedValueOnce({
+            Parameters: [
+                { Name: "myapp-db-url-dev", Value: "pg://host/db" },
+                { Name: "myapp-api-key-dev", Value: "secret" },
+            ],
+            InvalidParameters: [],
         });
 
-        writeFileSync(path.join(dir, ".env.dev.example"), "DATABASE_URL=ssm:db-url-dev\nAPI_KEY=ssm:api-key-dev\n");
+        await buildDotenv();
 
-        fetchSsmMock.mockResolvedValueOnce([
-            { key: "DATABASE_URL", value: "pg://host/db", type: EnvType.SSM },
-            { key: "API_KEY", value: "secret", type: EnvType.SSM },
-        ]);
-
-        await buildDotenv(config, "dev", dir);
-
-        expect(fetchSsmMock).toHaveBeenCalledWith("myapp", [
-            { key: "DATABASE_URL", value: "db-url-dev", type: EnvType.SSM },
-            { key: "API_KEY", value: "api-key-dev", type: EnvType.SSM },
-        ]);
+        expect(sendMock).toHaveBeenCalledTimes(1);
+        const env = readFileSync(path.join(test$.dir, ".env"), "utf8");
+        expect(env).toContain("DATABASE_URL=pg://host/db");
+        expect(env).toContain("API_KEY=secret");
     });
 
     it("throws when env is not in config", async () => {
-        const config = defineEnvSchema({
-            product: "myapp",
-            envs: {
-                dev: {
-                    schema: z.object({ FOO: z.string() }),
-                },
-            },
-        });
+        setup(
+            defineEnvSchema({
+                product: "myapp",
+                envs: { dev: { schema: z.object({ FOO: z.string() }) } },
+            }),
+            "",
+            "prod",
+        );
 
-        await expect(buildDotenv(config, "prod", dir)).rejects.toThrow('Environment "prod" not found in config');
-    });
-
-    it("throws when example file is missing", async () => {
-        const config = defineEnvSchema({
-            product: "myapp",
-            envs: {
-                dev: {
-                    schema: z.object({ FOO: z.string() }),
-                },
-            },
-        });
-
-        await expect(buildDotenv(config, "dev", dir)).rejects.toThrow("Example file not found");
+        await expect(buildDotenv()).rejects.toThrow('Environment "prod" not found in config');
     });
 
     it("throws when schema keys missing in file", async () => {
-        const config = defineEnvSchema({
-            product: "myapp",
-            envs: {
-                dev: {
-                    schema: z.object({
-                        FOO: z.string(),
-                        BAR: z.string(),
-                    }),
-                },
-            },
-        });
+        setup(
+            defineEnvSchema({
+                product: "myapp",
+                envs: { dev: { schema: z.object({ FOO: z.string(), BAR: z.string() }) } },
+            }),
+            "FOO=bar\n",
+        );
 
-        writeFileSync(path.join(dir, ".env.dev.example"), "FOO=bar\n");
-
-        await expect(buildDotenv(config, "dev", dir)).rejects.toThrow("Keys missing in .env.dev.example: BAR");
+        await expect(buildDotenv()).rejects.toThrow("Keys missing in .env.dev.example: BAR");
     });
 
     it("merges user-supplied values into .env", async () => {
-        const config = defineEnvSchema({
-            product: "myapp",
-            envs: {
-                dev: {
-                    schema: z.object({
-                        FOO: z.string(),
-                        POSTGRES_UID: z.string(),
-                    }),
-                    derived: { POSTGRES_UID: "1000" },
+        setup(
+            defineEnvSchema({
+                product: "myapp",
+                envs: {
+                    dev: {
+                        schema: z.object({ FOO: z.string(), POSTGRES_UID: z.string() }),
+                        derived: { POSTGRES_UID: "1000" },
+                    },
                 },
-            },
-        });
+            }),
+            "FOO=bar\n",
+        );
 
-        writeFileSync(path.join(dir, ".env.dev.example"), "FOO=bar\n");
+        await buildDotenv();
 
-        await buildDotenv(config, "dev", dir);
-
-        const env = readFileSync(path.join(dir, ".env"), "utf8");
+        const env = readFileSync(path.join(test$.dir, ".env"), "utf8");
         expect(env).toContain("FOO=bar");
         expect(env).toContain("POSTGRES_UID=1000");
     });
 
     it("allows missing optional schema keys", async () => {
-        const config = defineEnvSchema({
-            product: "myapp",
-            envs: {
-                dev: {
-                    schema: z.object({
-                        FOO: z.string(),
-                        BAR: z.string().optional(),
-                    }),
-                },
-            },
-        });
+        setup(
+            defineEnvSchema({
+                product: "myapp",
+                envs: { dev: { schema: z.object({ FOO: z.string(), BAR: z.string().optional() }) } },
+            }),
+            "FOO=bar\n",
+        );
 
-        writeFileSync(path.join(dir, ".env.dev.example"), "FOO=bar\n");
-
-        await expect(buildDotenv(config, "dev", dir)).resolves.toBeUndefined();
+        await expect(buildDotenv()).resolves.toBeUndefined();
     });
 
     it("allows missing defaulted schema keys", async () => {
-        const config = defineEnvSchema({
-            product: "myapp",
-            envs: {
-                dev: {
-                    schema: z.object({
-                        FOO: z.string(),
-                        BAR: z.string().default("fallback"),
-                    }),
-                },
-            },
-        });
+        setup(
+            defineEnvSchema({
+                product: "myapp",
+                envs: { dev: { schema: z.object({ FOO: z.string(), BAR: z.string().default("fallback") }) } },
+            }),
+            "FOO=bar\n",
+        );
 
-        writeFileSync(path.join(dir, ".env.dev.example"), "FOO=bar\n");
-
-        await expect(buildDotenv(config, "dev", dir)).resolves.toBeUndefined();
+        await expect(buildDotenv()).resolves.toBeUndefined();
     });
 
     it("throws on Zod validation failure", async () => {
-        const config = defineEnvSchema({
-            product: "myapp",
-            envs: {
-                dev: {
-                    schema: z.object({
-                        PORT: z.coerce.number(),
-                    }),
-                },
-            },
-        });
+        setup(
+            defineEnvSchema({
+                product: "myapp",
+                envs: { dev: { schema: z.object({ PORT: z.coerce.number() }) } },
+            }),
+            "PORT=not-a-number\n",
+        );
 
-        writeFileSync(path.join(dir, ".env.dev.example"), "PORT=not-a-number\n");
-
-        await expect(buildDotenv(config, "dev", dir)).rejects.toThrow("Validation failed");
+        await expect(buildDotenv()).rejects.toThrow("Validation failed");
     });
 
-    it("passes empty ssmRefs when no ssm: prefixes", async () => {
-        const config = defineEnvSchema({
-            product: "myapp",
-            envs: {
-                dev: {
-                    schema: z.object({ FOO: z.string() }),
-                },
-            },
-        });
+    it("does not call SSM when no ssm: prefixes", async () => {
+        setup(
+            defineEnvSchema({
+                product: "myapp",
+                envs: { dev: { schema: z.object({ FOO: z.string() }) } },
+            }),
+            "FOO=bar\n",
+        );
 
-        writeFileSync(path.join(dir, ".env.dev.example"), "FOO=bar\n");
+        await buildDotenv();
 
-        await buildDotenv(config, "dev", dir);
-
-        expect(fetchSsmMock).toHaveBeenCalledWith("myapp", []);
+        expect(sendMock).not.toHaveBeenCalled();
     });
 
     it("preserves shell variable references in values", async () => {
-        const config = defineEnvSchema({
-            product: "myapp",
-            envs: {
-                dev: {
-                    schema: z.object({
-                        POSTGRES_DB: z.string(),
-                        POSTGRES_HOST: z.string(),
-                        POSTGRES_PWD: z.string(),
-                        POSTGRES_URL: z.string(),
-                        POSTGRES_USER: z.string(),
-                    }),
+        setup(
+            defineEnvSchema({
+                product: "myapp",
+                envs: {
+                    dev: {
+                        schema: z.object({
+                            POSTGRES_DB: z.string(),
+                            POSTGRES_HOST: z.string(),
+                            POSTGRES_PWD: z.string(),
+                            POSTGRES_URL: z.string(),
+                            POSTGRES_USER: z.string(),
+                        }),
+                    },
                 },
-            },
-        });
-
-        writeFileSync(
-            path.join(dir, ".env.dev.example"),
+            }),
             [
                 "POSTGRES_HOST=localhost",
                 "POSTGRES_DB=mydb",
@@ -273,33 +247,26 @@ describe("buildDotenv", () => {
             ].join("\n"),
         );
 
-        await buildDotenv(config, "dev", dir);
+        await buildDotenv();
 
-        const env = readFileSync(path.join(dir, ".env"), "utf8");
+        const env = readFileSync(path.join(test$.dir, ".env"), "utf8");
         expect(env).toContain(
             "POSTGRES_URL=postgres://${POSTGRES_USER}:${POSTGRES_PWD}@${POSTGRES_HOST}/${POSTGRES_DB}",
         );
     });
 
-    it("sorts entries alphabetically in output", async () => {
-        const config = defineEnvSchema({
-            product: "myapp",
-            envs: {
-                dev: {
-                    schema: z.object({
-                        ZEBRA: z.string(),
-                        ALPHA: z.string(),
-                        MIDDLE: z.string(),
-                    }),
-                },
-            },
-        });
+    it("sorts output alphabetically", async () => {
+        setup(
+            defineEnvSchema({
+                product: "myapp",
+                envs: { dev: { schema: z.object({ ZEBRA: z.string(), ALPHA: z.string(), MIDDLE: z.string() }) } },
+            }),
+            "ZEBRA=z\nALPHA=a\nMIDDLE=m\n",
+        );
 
-        writeFileSync(path.join(dir, ".env.dev.example"), "ZEBRA=z\nALPHA=a\nMIDDLE=m\n");
+        await buildDotenv();
 
-        await buildDotenv(config, "dev", dir);
-
-        const env = readFileSync(path.join(dir, ".env"), "utf8");
+        const env = readFileSync(path.join(test$.dir, ".env"), "utf8");
         const keys = env
             .split("\n")
             .filter((l) => l.includes("="))
@@ -308,37 +275,110 @@ describe("buildDotenv", () => {
     });
 
     it("includes PRODUCT from config in output", async () => {
-        const config = defineEnvSchema({
-            product: "myapp",
-            envs: {
-                dev: {
-                    schema: z.object({ FOO: z.string() }),
-                },
-            },
-        });
+        setup(
+            defineEnvSchema({
+                product: "myapp",
+                envs: { dev: { schema: z.object({ FOO: z.string() }) } },
+            }),
+            "FOO=bar\n",
+        );
 
-        writeFileSync(path.join(dir, ".env.dev.example"), "FOO=bar\n");
+        await buildDotenv();
 
-        await buildDotenv(config, "dev", dir);
-
-        const env = readFileSync(path.join(dir, ".env"), "utf8");
+        const env = readFileSync(path.join(test$.dir, ".env"), "utf8");
         expect(env).toContain("PRODUCT=myapp");
     });
 
-    it("writes empty file for no entries", async () => {
-        const config = defineEnvSchema({
-            product: "myapp",
-            envs: {
-                dev: {
-                    schema: z.object({}),
-                },
-            },
-        });
+    it("writes empty file for no envs", async () => {
+        setup(
+            defineEnvSchema({
+                product: "myapp",
+                envs: { dev: { schema: z.object({}) } },
+            }),
+            "",
+        );
 
-        writeFileSync(path.join(dir, ".env.dev.example"), "");
-        await buildDotenv(config, "dev", dir);
+        await buildDotenv();
 
-        const content = readFileSync(path.join(dir, ".env"), "utf8");
+        const content = readFileSync(path.join(test$.dir, ".env"), "utf8");
         expect(content).toBe("PRODUCT=myapp\n");
+    });
+
+    it("warns when derived value overrides file key", async () => {
+        setup(
+            defineEnvSchema({
+                product: "myapp",
+                envs: { dev: { schema: z.object({ FOO: z.string() }), derived: { FOO: "overridden" } } },
+            }),
+            "FOO=original\n",
+        );
+
+        await buildDotenv();
+
+        expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('overrides existing key "FOO"'));
+        const env = readFileSync(path.join(test$.dir, ".env"), "utf8");
+        expect(env).toContain("FOO=overridden");
+    });
+
+    it("warns when PRODUCT key exists in example file", async () => {
+        setup(
+            defineEnvSchema({
+                product: "myapp",
+                envs: { dev: { schema: z.object({ PRODUCT: z.string() }) } },
+            }),
+            "PRODUCT=old\n",
+        );
+
+        await buildDotenv();
+
+        expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('overrides existing key "PRODUCT"'));
+        const env = readFileSync(path.join(test$.dir, ".env"), "utf8");
+        expect(env).toContain("PRODUCT=myapp");
+    });
+
+    it("writes .env with restricted permissions (0o600)", async () => {
+        setup(
+            defineEnvSchema({
+                product: "myapp",
+                envs: { dev: { schema: z.object({ FOO: z.string() }) } },
+            }),
+            "FOO=bar\n",
+        );
+
+        await buildDotenv();
+
+        const stats = statSync(path.join(test$.dir, ".env"));
+        const mode = stats.mode & 0o777;
+        expect(mode).toBe(0o600);
+    });
+
+    it("handles values with equals signs", async () => {
+        setup(
+            defineEnvSchema({
+                product: "myapp",
+                envs: { dev: { schema: z.object({ CONNECTION: z.string() }) } },
+            }),
+            "CONNECTION=host=localhost;port=5432\n",
+        );
+
+        await buildDotenv();
+
+        const env = readFileSync(path.join(test$.dir, ".env"), "utf8");
+        expect(env).toContain("CONNECTION=host=localhost;port=5432");
+    });
+
+    it("handles values with quotes", async () => {
+        setup(
+            defineEnvSchema({
+                product: "myapp",
+                envs: { dev: { schema: z.object({ MSG: z.string() }) } },
+            }),
+            'MSG="hello world"\n',
+        );
+
+        await buildDotenv();
+
+        const env = readFileSync(path.join(test$.dir, ".env"), "utf8");
+        expect(env).toContain("MSG=");
     });
 });

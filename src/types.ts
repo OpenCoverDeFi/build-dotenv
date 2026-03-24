@@ -1,7 +1,5 @@
 import type { ZodObject } from "zod";
 
-// ── Env entry types ─────────────────────────────────────────────
-
 export const EnvType = {
     SSM: "SSM",
     FILE: "FILE",
@@ -28,25 +26,9 @@ export type ConfigEnv = Readonly<{
     type: typeof EnvType.CONFIG;
 }>;
 
-export type EnvEntry = FileEnv | SsmEnv | ConfigEnv;
-
-export type ParseResult = Readonly<{
-    fileEntries: readonly FileEnv[];
-    ssmRefs: readonly SsmEnv[];
-    derivedEntries: readonly ConfigEnv[];
-}>;
+export type Env = FileEnv | SsmEnv | ConfigEnv;
 
 export const SSM_PREFIX = "ssm:";
-
-export type Result<T, E> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: E };
-
-export type ValidationIssue = Readonly<{ path: string; message: string }>;
-
-export type ValidationFailure =
-    | { readonly kind: "missing"; readonly keys: readonly string[] }
-    | { readonly kind: "schema"; readonly issues: readonly ValidationIssue[] };
-
-// ── Config types ────────────────────────────────────────────────
 
 export type EnvDef = {
     schema: ZodObject;
