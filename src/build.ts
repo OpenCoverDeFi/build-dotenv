@@ -4,16 +4,7 @@ import { logger } from "./logger.js";
 import { ConfigError, ExampleFileError, ValidationError } from "./errors.js";
 import { loadEnvInputs, writeEnv } from "./io.js";
 import { fetchSsmValues } from "./ssm.js";
-import {
-    EnvType,
-    SSM_PREFIX,
-    type ConfigEnv,
-    type Env,
-    type FileEnv,
-    type ResolvedConfig,
-    type ResolvedEnvDef,
-    type SsmEnv,
-} from "./types.js";
+import { EnvType, SSM_PREFIX, type ConfigEnv, type Env, type FileEnv, type SsmEnv } from "./types.js";
 
 // ── Types ──────────────────────────────────────────────────────
 
@@ -25,18 +16,6 @@ type EnvGroups = {
 };
 
 // ── Getters ────────────────────────────────────────────────────
-
-function getEnvDef(config: ResolvedConfig, env: string): ResolvedEnvDef {
-    const envDef = config.envs[env];
-
-    if (!envDef) {
-        throw new ConfigError(
-            `Environment "${env}" not found in config. Available: ${Object.keys(config.envs).join(", ")}`,
-        );
-    }
-
-    return envDef;
-}
 
 function getFileEnv(raw: Record<string, string>): readonly FileEnv[] {
     return Object.entries(raw)
@@ -122,32 +101,31 @@ function errorInvalidSchema(env: string, schema: ZodObject, merged: readonly Env
 
 // ── Build ──────────────────────────────────────────────────────
 
-async function resolveEnvValues(
-    config: ResolvedConfig,
-    env: string,
-    example: Record<string, string>,
-): Promise<readonly Env[]> {
-    errorAwsProfile(config.product, env);
+export async function buildDotenv(env?: string): Promise<void> {
+    const { env: resolvedEnv, dir, config, example } = await loadEnvInputs(env);
 
-    const { schema, derived } = getEnvDef(config, env);
+    errorAwsProfile(config.product, resolvedEnv);
+
+    const envDef = config.envs[resolvedEnv];
+
+    if (!envDef) {
+        throw new ConfigError(
+            `Environment "${resolvedEnv}" not found in config. Available: ${Object.keys(config.envs).join(", ")}`,
+        );
+    }
+
+    const { schema, derived } = envDef;
     const fileEnvs = getFileEnv(example);
-    const ssmEnvs = await fetchSsmValues(config.product, getSsmRefs(example));
     const derivedEnvs = getDerivedEnv(derived);
     const productEnv: Env = { key: "PRODUCT", value: config.product, type: EnvType.CONFIG };
+    const ssmEnvs = await fetchSsmValues(config.product, getSsmRefs(example));
 
     warnOverrides({ fileEnvs, ssmEnvs, derivedEnvs, productEnv });
 
     const merged = [...fileEnvs, ...ssmEnvs, ...derivedEnvs, productEnv];
 
-    errorMissingKeys(env, schema, merged);
-    errorInvalidSchema(env, schema, merged);
+    errorMissingKeys(resolvedEnv, schema, merged);
+    errorInvalidSchema(resolvedEnv, schema, merged);
 
-    return merged;
-}
-
-export async function buildDotenv(env?: string): Promise<void> {
-    const { env: resolvedEnv, dir, config, example } = await loadEnvInputs(env);
-    const values = await resolveEnvValues(config, resolvedEnv, example);
-
-    await writeEnv(dir, resolvedEnv, values);
+    await writeEnv(dir, resolvedEnv, merged);
 }
