@@ -315,7 +315,7 @@ describe("buildDotenv", () => {
 
         await buildDotenv();
 
-        expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('overrides existing key "FOO"'));
+        expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('overrides key "FOO"'));
         const env = readFileSync(path.join(test$.dir, ".env"), "utf8");
         expect(env).toContain("FOO=overridden");
     });
@@ -331,7 +331,7 @@ describe("buildDotenv", () => {
 
         await buildDotenv();
 
-        expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('overrides existing key "PRODUCT"'));
+        expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('overrides key "PRODUCT"'));
         const env = readFileSync(path.join(test$.dir, ".env"), "utf8");
         expect(env).toContain("PRODUCT=myapp");
     });

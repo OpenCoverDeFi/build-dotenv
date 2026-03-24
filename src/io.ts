@@ -16,8 +16,12 @@ export type EnvInput = {
     readonly example: Record<string, string>;
 };
 
+export function resolveEnv(env?: string): string {
+    return env && env.length > 0 ? env : (process.env["NODE_ENV"] ?? "dev");
+}
+
 export async function loadEnvInputs(env?: string): Promise<EnvInput> {
-    const resolvedEnv = env && env.length > 0 ? env : (process.env["NODE_ENV"] ?? "dev");
+    const resolvedEnv = resolveEnv(env);
     const dir = process.cwd();
 
     const configPath = path.resolve(dir, "env.config.mjs");

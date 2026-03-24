@@ -6,15 +6,6 @@ import { loadEnvInputs, writeEnv } from "./io.js";
 import { fetchSsmValues } from "./ssm.js";
 import { EnvType, SSM_PREFIX, type ConfigEnv, type Env, type FileEnv, type SsmEnv } from "./types.js";
 
-// ── Types ──────────────────────────────────────────────────────
-
-type EnvGroups = {
-    readonly fileEnvs: readonly Env[];
-    readonly ssmEnvs: readonly Env[];
-    readonly derivedEnvs: readonly Env[];
-    readonly productEnv: Env;
-};
-
 // ── Getters ────────────────────────────────────────────────────
 
 function getFileEnv(raw: Record<string, string>): readonly FileEnv[] {
@@ -37,36 +28,37 @@ function getDerivedEnv(derived: Readonly<Record<string, string>> = {}): readonly
     }));
 }
 
-// ── Warnings ───────────────────────────────────────────────────
+// ── Warnings ────────────────────────────────────────────────────
 
-function warnOverrides(groups: EnvGroups): void {
-    const seen = new Set<string>();
+type KeyLayer = { readonly source: string; readonly keys: readonly string[] };
 
-    const warn = (items: readonly Env[], source: string): void => {
-        items.forEach((item) => {
-            if (seen.has(item.key)) {
-                logger.warn(`${source} overrides existing key "${item.key}"`);
-            }
+function warnDuplicateKeys(layers: readonly KeyLayer[]): void {
+    layers.reduce<Record<string, string>>(
+        (seen, layer) =>
+            layer.keys.reduce((acc, key) => {
+                const prev = acc[key];
 
-            seen.add(item.key);
-        });
-    };
+                if (prev) {
+                    logger.warn(`${layer.source} overrides key "${key}" (from ${prev})`);
+                }
 
-    warn(groups.fileEnvs, "file");
-    warn(groups.ssmEnvs, "ssm");
-    warn(groups.derivedEnvs, "derived");
-    warn([groups.productEnv], "product");
+                return { ...acc, [key]: layer.source };
+            }, seen),
+        {},
+    );
 }
 
 // ── Errors ─────────────────────────────────────────────────────
 
-function errorAwsProfile(product: string, env: string): void {
+export function errorAwsProfile(product: string, env: string): void {
     const awsProfile = process.env["AWS_PROFILE"];
 
     if (!awsProfile) return;
 
     if (!awsProfile.startsWith(`${product}-`)) {
-        throw new Error(`AWS_PROFILE "${awsProfile}" does not match product "${product}" (expected "${product}-*")`);
+        throw new ConfigError(
+            `AWS_PROFILE "${awsProfile}" does not match product "${product}" (expected "${product}-*")`,
+        );
     }
 
     if (!awsProfile.endsWith(`-${env}`)) {
@@ -103,9 +95,6 @@ function errorInvalidSchema(env: string, schema: ZodObject, merged: readonly Env
 
 export async function buildDotenv(env?: string): Promise<void> {
     const { env: resolvedEnv, dir, config, example } = await loadEnvInputs(env);
-
-    errorAwsProfile(config.product, resolvedEnv);
-
     const envDef = config.envs[resolvedEnv];
 
     if (!envDef) {
@@ -114,14 +103,19 @@ export async function buildDotenv(env?: string): Promise<void> {
         );
     }
 
+    warnDuplicateKeys([
+        { source: "example", keys: Object.keys(example) },
+        { source: "derived", keys: Object.keys(envDef.derived ?? {}) },
+        { source: "product", keys: ["PRODUCT"] },
+    ]);
+
+    errorAwsProfile(config.product, resolvedEnv);
+
     const { schema, derived } = envDef;
     const fileEnvs = getFileEnv(example);
     const derivedEnvs = getDerivedEnv(derived);
     const productEnv: Env = { key: "PRODUCT", value: config.product, type: EnvType.CONFIG };
     const ssmEnvs = await fetchSsmValues(config.product, getSsmRefs(example));
-
-    warnOverrides({ fileEnvs, ssmEnvs, derivedEnvs, productEnv });
-
     const merged = [...fileEnvs, ...ssmEnvs, ...derivedEnvs, productEnv];
 
     errorMissingKeys(resolvedEnv, schema, merged);

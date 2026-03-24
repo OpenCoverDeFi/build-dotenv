@@ -2,50 +2,44 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-function getEnvTarget(argv2?: string, nodeEnv?: string): string {
-    const arg = argv2;
+import { resolveEnv } from "@/io.js";
+import { errorAwsProfile } from "@/build.js";
 
-    return arg && arg.length > 0 ? arg : (nodeEnv ?? "dev");
-}
+const { loggerMock } = vi.hoisted(() => ({
+    loggerMock: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
 
-function validateProfile(
-    awsProfile: string | undefined,
-    product: string,
-    env: string,
-): { error?: string; warn?: string } {
-    if (awsProfile && !awsProfile.startsWith(`${product}-`)) {
-        return {
-            error: `AWS_PROFILE "${awsProfile}" does not match product "${product}" (expected "${product}-*")`,
-        };
-    }
-
-    if (awsProfile && !awsProfile.endsWith(`-${env}`)) {
-        return {
-            warn: `AWS_PROFILE "${awsProfile}" does not match environment "${env}" (expected "*-${env}")`,
-        };
-    }
-
-    return {};
-}
+vi.mock("@/logger.js", () => ({
+    logger: loggerMock,
+}));
 
 describe("cli", () => {
     describe("env resolution", () => {
+        const originalNodeEnv = process.env["NODE_ENV"];
+
+        afterEach(() => {
+            process.env["NODE_ENV"] = originalNodeEnv;
+        });
+
         it("uses CLI argument as env", () => {
-            expect(getEnvTarget("staging")).toBe("staging");
+            expect(resolveEnv("staging")).toBe("staging");
         });
 
         it("falls back to NODE_ENV when no argument", () => {
-            expect(getEnvTarget(undefined, "staging")).toBe("staging");
+            process.env["NODE_ENV"] = "staging";
+            expect(resolveEnv()).toBe("staging");
         });
 
         it("defaults to dev when no argument and no NODE_ENV", () => {
-            expect(getEnvTarget()).toBe("dev");
+            delete process.env["NODE_ENV"];
+            expect(resolveEnv()).toBe("dev");
         });
 
         it("ignores empty string argument", () => {
-            expect(getEnvTarget("", "staging")).toBe("staging");
+            process.env["NODE_ENV"] = "staging";
+            expect(resolveEnv("")).toBe("staging");
         });
     });
 
@@ -80,37 +74,52 @@ describe("cli", () => {
     });
 
     describe("AWS_PROFILE validation", () => {
-        it("throws when AWS_PROFILE does not start with product", () => {
-            const result = validateProfile("otherapp-dev", "myapp", "dev");
+        const originalAwsProfile = process.env["AWS_PROFILE"];
 
-            expect(result.error).toContain('does not match product "myapp"');
+        afterEach(() => {
+            process.env["AWS_PROFILE"] = originalAwsProfile;
+            vi.clearAllMocks();
+        });
+
+        it("throws when AWS_PROFILE does not start with product", () => {
+            process.env["AWS_PROFILE"] = "otherapp-dev";
+
+            expect(() => {
+                errorAwsProfile("myapp", "dev");
+            }).toThrow('does not match product "myapp"');
         });
 
         it("passes when AWS_PROFILE matches product and env", () => {
-            const result = validateProfile("myapp-dev", "myapp", "dev");
+            process.env["AWS_PROFILE"] = "myapp-dev";
 
-            expect(result.error).toBeUndefined();
-            expect(result.warn).toBeUndefined();
+            expect(() => {
+                errorAwsProfile("myapp", "dev");
+            }).not.toThrow();
+            expect(loggerMock.warn).not.toHaveBeenCalled();
         });
 
         it("warns when AWS_PROFILE env suffix does not match", () => {
-            const result = validateProfile("myapp-staging", "myapp", "dev");
+            process.env["AWS_PROFILE"] = "myapp-staging";
 
-            expect(result.warn).toContain('does not match environment "dev"');
+            errorAwsProfile("myapp", "dev");
+
+            expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('does not match environment "dev"'));
         });
 
         it("skips validation when AWS_PROFILE is not set", () => {
-            const result = validateProfile(undefined, "myapp", "dev");
+            delete process.env["AWS_PROFILE"];
 
-            expect(result.error).toBeUndefined();
-            expect(result.warn).toBeUndefined();
+            errorAwsProfile("myapp", "dev");
+
+            expect(loggerMock.warn).not.toHaveBeenCalled();
         });
 
         it("handles profile with matching product but no env suffix", () => {
-            const result = validateProfile("myapp-", "myapp", "dev");
+            process.env["AWS_PROFILE"] = "myapp-";
 
-            expect(result.error).toBeUndefined();
-            expect(result.warn).toContain('does not match environment "dev"');
+            errorAwsProfile("myapp", "dev");
+
+            expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('does not match environment "dev"'));
         });
     });
 
