@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { chmod, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -48,6 +48,9 @@ export async function loadEnvInputs(env?: string): Promise<EnvInput> {
 export async function writeEnv(dir: string, env: string, envs: readonly Env[]): Promise<void> {
     const sorted = [...envs].toSorted((a, b) => a.key.localeCompare(b.key));
     const record = Object.fromEntries(sorted.map((e) => [e.key, e.value]));
-    await writeFile(path.join(dir, ".env"), stringify(record), { mode: 0o600 });
+    const envPath = path.join(dir, ".env");
+
+    await writeFile(envPath, stringify(record), { mode: 0o600 });
+    await chmod(envPath, 0o600);
     logger.info(`.env created for ${env} in ${dir}`);
 }

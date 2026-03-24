@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -348,6 +348,26 @@ describe("buildDotenv", () => {
         await buildDotenv();
 
         const stats = statSync(path.join(test$.dir, ".env"));
+        const mode = stats.mode & 0o777;
+        expect(mode).toBe(0o600);
+    });
+
+    it("tightens permissions on an existing .env file", async () => {
+        setup(
+            defineEnvSchema({
+                product: "myapp",
+                envs: { dev: { schema: z.object({ FOO: z.string() }) } },
+            }),
+            "FOO=bar\n",
+        );
+
+        const envPath = path.join(test$.dir, ".env");
+        writeFileSync(envPath, "FOO=old\n", { mode: 0o644 });
+        chmodSync(envPath, 0o644);
+
+        await buildDotenv();
+
+        const stats = statSync(envPath);
         const mode = stats.mode & 0o777;
         expect(mode).toBe(0o600);
     });
