@@ -26,8 +26,3 @@ pnpm-store
 pnpm-error.log*
 yarn.lock
 package-lock.json
-
-# ai 
-.claude/
-.cursor/
-.codex/
