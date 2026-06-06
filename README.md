@@ -8,6 +8,29 @@ Zod-validated `.env` builder that resolves AWS SSM parameters. Reads `.env.examp
 pnpm add @OpenCoverDeFi/build-dotenv zod
 ```
 
+## Using this from another package
+
+Use this package as a project-local `.env` generator. A consuming package should install it, define an `env.config.mjs` file at the package root, keep checked-in `.env.*.example` files, and run the `build-dotenv` CLI before starting or deploying the service.
+
+Add a script in the consuming package:
+
+```json
+{
+  "scripts": {
+    "build-dotenv": "build-dotenv"
+  }
+}
+```
+
+Then run:
+
+```sh
+pnpm build-dotenv dev
+pnpm build-dotenv staging
+```
+
+The CLI reads `env.config.mjs`, loads `.env.{env}.example` or `.env.example`, resolves `ssm:` values from AWS SSM, validates the final values with the environment's Zod schema, adds `PRODUCT`, and writes `.env`.
+
 ## Quick start
 
 ### 1. Define your config
@@ -71,6 +94,8 @@ The tool looks for `.env.{env}.example` first, then falls back to `.env.example`
 
 ### 3. Run
 
+Installing this package adds the `build-dotenv` binary to the consuming project's `node_modules/.bin`. That makes it available from package scripts and through `pnpm exec`.
+
 ```sh
 build-dotenv [env]
 ```
@@ -81,6 +106,14 @@ Pass the environment as a CLI argument, or set `NODE_ENV`. Defaults to `dev`.
 build-dotenv staging    # uses "staging"
 NODE_ENV=prod build-dotenv  # uses "prod"
 build-dotenv            # uses "dev"
+```
+
+or if you prefer through pnpm
+
+```sh
+pnpm build-dotenv staging    # uses "staging"
+NODE_ENV=prod pnpm build-dotenv  # uses "prod"
+pnpm build-dotenv            # uses "dev"
 ```
 
 This will:
@@ -101,43 +134,3 @@ SSM parameter names are constructed as `{product}-{paramName}`:
 | `ssm:api-key-dev`  | `myapp-api-key-dev` |
 
 AWS credentials follow the default credential chain. Set `AWS_PROFILE` to select a profile.
-
-## API
-
-### `defineEnvSchema(config: EnvConfig): ResolvedConfig`
-
-Validates and returns the config object.
-
-```ts
-type EnvConfig = {
-  product: string;
-  envs: Record<
-    string,
-    {
-      schema: ZodObject;
-      derived?: Record<string, string>;
-    }
-  >;
-};
-```
-
-### `buildDotenv(config: ResolvedConfig, env: string, dir: string): Promise<void>`
-
-Resolves and writes the `.env` file for the given environment and directory.
-
-## Scripts
-
-```sh
-pnpm build          # compile TypeScript
-pnpm test           # run tests
-pnpm test:coverage  # run tests with coverage
-pnpm typecheck      # type-check without emitting
-pnpm lint           # eslint + prettier check
-pnpm format         # auto-fix lint + formatting
-```
-
-## Requirements
-
-- Node >= 22
-- pnpm >= 10.28.2
-- `zod` ^4.0.0 (peer dependency)
