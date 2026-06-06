@@ -53,28 +53,6 @@
       "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["major"],
       "addLabels": ["dependencies", "github-actions", "major"]
-    },
-    {
-      "description": "Group and automerge Docker image minor, patch and digest updates",
-      "matchDatasources": ["docker"],
-      "matchUpdateTypes": ["minor", "patch", "digest"],
-      "groupName": "docker images",
-      "automerge": true,
-      "addLabels": ["dependencies", "docker", "automerge"]
-    },
-    {
-      "description": "Group Docker major updates for manual review",
-      "matchDatasources": ["docker"],
-      "matchUpdateTypes": ["major"],
-      "groupName": "docker major images",
-      "addLabels": ["dependencies", "docker", "major"]
-    },
-    {
-      "description": "Disable major updates for Node Docker images",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["node"],
-      "matchUpdateTypes": ["major"],
-      "enabled": false
     }
   ],
   "reviewers": ["team:tx"],
