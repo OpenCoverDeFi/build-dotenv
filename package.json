@@ -1,6 +1,6 @@
 {
   "name": "@OpenCoverDeFi/build-dotenv",
-  "version": "0.0.1-alpha.3",
+  "version": "0.0.1-alpha.4",
   "type": "module",
   "private": false,
   "description": "Zod-validated env builder — resolves .env example files with AWS SSM parameters and writes .env files.",

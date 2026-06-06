@@ -4,7 +4,7 @@
     "declaration": true,
     "declarationMap": true,
     "noEmit": false,
-    "rootDir": "."
+    "rootDir": "src"
   },
   "include": ["src/**/*"],
   "exclude": ["node_modules", "tests", "dist"]
