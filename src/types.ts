@@ -1,9 +1,6 @@
 import type { ZodObject } from "zod";
 
-export type EnvVar = Readonly<{
-    key: string;
-    value: string;
-}>;
+export type EnvVar = readonly [key: string, value: string];
 
 export const SSM_PREFIX = "ssm:";
 

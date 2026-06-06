@@ -30,15 +30,15 @@ describe("fetchSsmValues", () => {
         });
 
         const mappings: EnvVar[] = [
-            { key: "DATABASE_URL", value: "db-password" },
-            { key: "API_KEY", value: "api-key" },
+            ["DATABASE_URL", "db-password"],
+            ["API_KEY", "api-key"],
         ];
 
         const result = await fetchSsmValues("myapp", mappings, client);
 
         expect(result).toEqual([
-            { key: "DATABASE_URL", value: "secret123" },
-            { key: "API_KEY", value: "key456" },
+            ["DATABASE_URL", "secret123"],
+            ["API_KEY", "key456"],
         ]);
     });
 
@@ -48,7 +48,7 @@ describe("fetchSsmValues", () => {
             InvalidParameters: ["myapp-bad-param"],
         });
 
-        const mappings: EnvVar[] = [{ key: "BAD", value: "bad-param" }];
+        const mappings: EnvVar[] = [["BAD", "bad-param"]];
 
         await expect(fetchSsmValues("myapp", mappings, client)).rejects.toThrow(
             "Invalid SSM parameters: myapp-bad-param",
@@ -56,10 +56,10 @@ describe("fetchSsmValues", () => {
     });
 
     it("batches requests in groups of 10", async () => {
-        const mappings: EnvVar[] = Array.from({ length: 12 }, (_, i) => ({
-            key: `KEY_${String(i)}`,
-            value: `key-${String(i)}`,
-        }));
+        const mappings: EnvVar[] = Array.from(
+            { length: 12 },
+            (_, i): EnvVar => [`KEY_${String(i)}`, `key-${String(i)}`],
+        );
 
         sendMock.mockResolvedValueOnce({
             Parameters: Array.from({ length: 10 }, (_, i) => ({
@@ -80,8 +80,8 @@ describe("fetchSsmValues", () => {
 
         expect(sendMock).toHaveBeenCalledTimes(2);
         expect(result).toHaveLength(12);
-        expect(result.find((e) => e.key === "KEY_0")?.value).toBe("val-0");
-        expect(result.find((e) => e.key === "KEY_11")?.value).toBe("val-11");
+        expect(result.find(([key]) => key === "KEY_0")?.[1]).toBe("val-0");
+        expect(result.find(([key]) => key === "KEY_11")?.[1]).toBe("val-11");
     });
 
     it("throws when parameters not found", async () => {
@@ -90,7 +90,7 @@ describe("fetchSsmValues", () => {
             InvalidParameters: [],
         });
 
-        const mappings: EnvVar[] = [{ key: "MISSING", value: "missing" }];
+        const mappings: EnvVar[] = [["MISSING", "missing"]];
 
         await expect(fetchSsmValues("myapp", mappings, client)).rejects.toThrow(
             "SSM parameters not found: myapp-missing",
@@ -104,15 +104,15 @@ describe("fetchSsmValues", () => {
         });
 
         const mappings: EnvVar[] = [
-            { key: "DB_PASSWORD", value: "shared-secret" },
-            { key: "CACHE_PASSWORD", value: "shared-secret" },
+            ["DB_PASSWORD", "shared-secret"],
+            ["CACHE_PASSWORD", "shared-secret"],
         ];
 
         const result = await fetchSsmValues("myapp", mappings, client);
 
         expect(result).toEqual([
-            { key: "DB_PASSWORD", value: "secret123" },
-            { key: "CACHE_PASSWORD", value: "secret123" },
+            ["DB_PASSWORD", "secret123"],
+            ["CACHE_PASSWORD", "secret123"],
         ]);
     });
 
@@ -129,14 +129,14 @@ describe("fetchSsmValues", () => {
         });
 
         const mappings: EnvVar[] = [
-            { key: "GOOD", value: "good" },
-            { key: "BAD1", value: "bad1" },
-            { key: "BAD2", value: "no-val" },
+            ["GOOD", "good"],
+            ["BAD1", "bad1"],
+            ["BAD2", "no-val"],
         ];
 
         const result = await fetchSsmValues("myapp", mappings, client);
 
-        expect(result).toEqual([{ key: "GOOD", value: "val" }]);
+        expect(result).toEqual([["GOOD", "val"]]);
         expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("(unknown)"));
         expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("myapp-no-val"));
     });
@@ -144,7 +144,7 @@ describe("fetchSsmValues", () => {
     it("throws when SSM API call fails", async () => {
         sendMock.mockRejectedValueOnce(new Error("Network error"));
 
-        const mappings: EnvVar[] = [{ key: "FOO", value: "foo" }];
+        const mappings: EnvVar[] = [["FOO", "foo"]];
 
         await expect(fetchSsmValues("myapp", mappings, client)).rejects.toThrow("Network error");
     });

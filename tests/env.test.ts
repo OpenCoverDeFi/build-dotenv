@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vitest";
 
 import { Env } from "@/env.js";
+import { BuildDotenvError } from "@/errors.js";
 
 const { loggerMock } = vi.hoisted(() => ({
     loggerMock: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -127,6 +128,21 @@ describe("Env.build", () => {
         example("prod", "FOO=bar\n");
 
         await expect(Env.build("prod")).rejects.toThrow('Environment "prod" not found in config');
+    });
+
+    it("throws BuildDotenvError when config has no default export", async () => {
+        const badDir = mkdtempSync(path.join(originalCwd, "tmp-env-bad-config-"));
+        writeFileSync(path.join(badDir, "env.config.mjs"), `export const config = {};`);
+        writeFileSync(path.join(badDir, ".env.dev.example"), "FOO=bar\n");
+
+        try {
+            process.chdir(badDir);
+            await expect(Env.build("dev")).rejects.toBeInstanceOf(BuildDotenvError);
+            await expect(Env.build("dev")).rejects.toThrow("Config file must have a default export");
+        } finally {
+            process.chdir(dir);
+            rmSync(badDir, { recursive: true, force: true });
+        }
     });
 
     it("throws when schema keys missing in file", async () => {

@@ -31,7 +31,7 @@ const inputValidation = {
         },
         defaultExport: (mod: unknown, configPath: string): ResolvedConfig => {
             if (!mod || typeof mod !== "object" || !("default" in mod)) {
-                throw new Error(`Config file must have a default export: ${configPath}`);
+                throw new BuildDotenvError(`Config file must have a default export: ${configPath}`);
             }
 
             return (mod as { default: ResolvedConfig }).default;
@@ -138,8 +138,8 @@ const io = {
         return { config, example };
     },
     write: async (dir: string, env: string, vars: readonly EnvVar[]): Promise<void> => {
-        const sorted = [...vars].toSorted((a, b) => a.key.localeCompare(b.key));
-        const record = Object.fromEntries(sorted.map((e) => [e.key, e.value]));
+        const sorted = [...vars].toSorted(([a], [b]) => a.localeCompare(b));
+        const record = Object.fromEntries(sorted);
         const envPath = path.join(dir, ".env");
 
         await writeFile(envPath, stringify(record), { mode: 0o600 });
@@ -189,13 +189,15 @@ function parseState(env: string, dir: string, { config, example }: EnvInputs): E
         { source: "product", keys: ["PRODUCT"] },
     ]);
 
-    const { file: fileVars = [], ssm: ssmVars = [] } = Object.groupBy(Object.entries(example), ([, value]) =>
-        value.startsWith(SSM_PREFIX) ? "ssm" : "file",
+    const { fileEnvs, ssmRefs } = Object.entries(example).reduce<Pick<EnvState, "fileEnvs" | "ssmRefs">>(
+        (acc, [key, value]) =>
+            value.startsWith(SSM_PREFIX)
+                ? { ...acc, ssmRefs: [...acc.ssmRefs, [key, value.slice(SSM_PREFIX.length)]] }
+                : { ...acc, fileEnvs: [...acc.fileEnvs, [key, value]] },
+        { fileEnvs: [], ssmRefs: [] },
     );
-    const fileEnvs = fileVars.map(([key, value]) => ({ key, value }));
-    const ssmRefs = ssmVars.map(([key, value]) => ({ key, value: value.slice(SSM_PREFIX.length) }));
-    const derivedEnvs = Object.entries(derived).map(([key, value]) => ({ key, value }));
-    const productEnv = { key: "PRODUCT", value: config.product };
+    const derivedEnvs = Object.entries(derived);
+    const productEnv = ["PRODUCT", config.product] as const;
 
     return { ctx, fileEnvs, configEnvs: [...derivedEnvs, productEnv], ssmRefs, vars: [] };
 }
@@ -213,7 +215,7 @@ async function resolveSsmState(state: EnvState): Promise<EnvState> {
 }
 
 function validateState(state: EnvState): EnvState {
-    const record = Object.fromEntries(state.vars.map((e) => [e.key, e.value]));
+    const record = Object.fromEntries(state.vars);
 
     inputValidation.env.requiredKeys(state.ctx.env, state.ctx.schema, record);
     inputValidation.env.schema(state.ctx.env, state.ctx.schema, record);

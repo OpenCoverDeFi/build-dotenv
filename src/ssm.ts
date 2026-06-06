@@ -17,9 +17,9 @@ export async function fetchSsmValues(
 ): Promise<readonly EnvVar[]> {
     if (mappings.length === 0) return [];
 
-    const envKeysBySsmName = mappings.reduce<Record<string, string[]>>((acc, m) => {
-        const ssmName = `${product}-${m.value}`;
-        return { ...acc, [ssmName]: [...(acc[ssmName] ?? []), m.key] };
+    const envKeysBySsmName = mappings.reduce<Record<string, string[]>>((acc, [key, value]) => {
+        const ssmName = `${product}-${value}`;
+        return { ...acc, [ssmName]: [...(acc[ssmName] ?? []), key] };
     }, {});
 
     const ssm = client ?? new SSMClient();
@@ -27,7 +27,7 @@ export async function fetchSsmValues(
 
     const results = await Promise.all(
         batches.map(async (batch) => {
-            const names = batch.map((m) => `${product}-${m.value}`);
+            const names = batch.map(([, value]) => `${product}-${value}`);
             const result = await ssm.send(new GetParametersCommand({ Names: names, WithDecryption: true }));
 
             const invalid = result.InvalidParameters ?? [];
@@ -46,7 +46,7 @@ export async function fetchSsmValues(
                 const { Name: name, Value: value } = p;
 
                 if (name && value != null) {
-                    return (envKeysBySsmName[name] ?? []).map((key) => ({ key, value }));
+                    return (envKeysBySsmName[name] ?? []).map((key) => [key, value] as const);
                 }
 
                 logger.warn(`SSM parameter missing Name or Value: ${name ?? "(unknown)"}`);
