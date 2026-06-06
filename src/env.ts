@@ -64,19 +64,17 @@ function warnDuplicateKeys(
         readonly keys: readonly string[];
     }[],
 ): void {
-    const seen = new Map<string, string>();
-
-    for (const layer of layers) {
-        for (const key of layer.keys) {
-            const previous = seen.get(key);
+    layers
+        .flatMap((layer) => layer.keys.map((key) => [key, layer.source] as const))
+        .reduce<Record<string, string>>((seen, [key, source]) => {
+            const previous = seen[key];
 
             if (previous) {
-                logger.warn(`${layer.source} overrides key "${key}" (from ${previous})`);
+                logger.warn(`${source} overrides key "${key}" (from ${previous})`);
             }
 
-            seen.set(key, layer.source);
-        }
-    }
+            return { ...seen, [key]: source };
+        }, {});
 }
 
 async function readConfig(dir: string): Promise<ResolvedConfig> {
@@ -112,21 +110,19 @@ async function readExample(dir: string, env: string): Promise<Record<string, str
 }
 
 function splitExampleVars(example: Record<string, string>): {
-    fileEnvs: EnvVar[];
-    ssmRefs: EnvVar[];
+    readonly fileEnvs: readonly EnvVar[];
+    readonly ssmRefs: readonly EnvVar[];
 } {
-    const fileEnvs: EnvVar[] = [];
-    const ssmRefs: EnvVar[] = [];
-
-    for (const [key, value] of Object.entries(example)) {
-        if (value.startsWith(SSM_PREFIX)) {
-            ssmRefs.push([key, value.slice(SSM_PREFIX.length)]);
-        } else {
-            fileEnvs.push([key, value]);
-        }
-    }
-
-    return { fileEnvs, ssmRefs };
+    return Object.entries(example).reduce<{
+        fileEnvs: readonly EnvVar[];
+        ssmRefs: readonly EnvVar[];
+    }>(
+        (acc, [key, value]) =>
+            value.startsWith(SSM_PREFIX)
+                ? { ...acc, ssmRefs: [...acc.ssmRefs, [key, value.slice(SSM_PREFIX.length)]] }
+                : { ...acc, fileEnvs: [...acc.fileEnvs, [key, value]] },
+        { fileEnvs: [], ssmRefs: [] },
+    );
 }
 
 async function writeEnv(dir: string, env: string, vars: readonly EnvVar[]): Promise<void> {

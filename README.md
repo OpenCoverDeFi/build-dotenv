@@ -135,6 +135,17 @@ SSM parameter names are constructed as `{product}-{paramName}`:
 
 AWS credentials follow the default credential chain. Set `AWS_PROFILE` to select a profile.
 
+When `AWS_PROFILE` is set, it is validated against the config to guard against pointing at the wrong account:
+
+- It **must** start with `{product}-` (e.g. `myapp-`). Otherwise the build fails with an error.
+- It **should** end with `-{env}` (e.g. `-dev`). A mismatch only logs a warning, since profile-per-environment is a convention rather than a hard requirement.
+
+If `AWS_PROFILE` is unset, validation is skipped and the default credential chain is used as-is.
+
+## Output file permissions
+
+The generated `.env` is written with `0600` permissions (owner read/write only), since it can contain resolved secrets. This is enforced explicitly, so the mode is applied even when an existing `.env` is overwritten.
+
 ## Versioning and Publishing
 
 This package uses [Changesets](https://github.com/changesets/changesets) to manage versioning and publishing.

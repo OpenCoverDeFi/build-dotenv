@@ -1,3 +1,4 @@
+import { defineConfig } from "eslint/config";
 import opencover from "eslint-config-opencover";
 
-export default [...opencover];
+export default defineConfig([opencover]);
