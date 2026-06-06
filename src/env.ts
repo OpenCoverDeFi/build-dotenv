@@ -1,5 +1,4 @@
 import { chmod, readFile, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -9,228 +8,199 @@ import type { ZodObject } from "zod";
 import { logger } from "./logger.js";
 import { BuildDotenvError } from "./errors.js";
 import { fetchSsmValues } from "./ssm.js";
-import { SSM_PREFIX, type EnvConfig, type EnvVar, type ResolvedConfig, type ResolvedEnvDef } from "./types.js";
+import { SSM_PREFIX, type EnvConfig, type EnvVar, type ResolvedConfig } from "./types.js";
 
 type EnvRecord = Readonly<Record<string, string>>;
 
-type EnvInputs = {
-    readonly config: ResolvedConfig;
-    readonly example: Record<string, string>;
-};
+function assertProductName(product: string): void {
+    if (!/^[a-z0-9]+$/.test(product)) {
+        throw new BuildDotenvError(
+            `Invalid config: Invalid product name: "${product}" (must be lowercase alphanumeric)`,
+        );
+    }
+}
 
-// ── Validation ─────────────────────────────────────────────────
+function assertAwsProfile(product: string, env: string, awsProfile: string | undefined): void {
+    if (!awsProfile) {
+        return;
+    }
 
-const inputValidation = {
-    config: {
-        productName: (product: string): void => {
-            if (!/^[a-z0-9]+$/.test(product)) {
-                throw new BuildDotenvError(
-                    `Invalid config: Invalid product name: "${product}" (must be lowercase alphanumeric)`,
-                );
+    if (!awsProfile.startsWith(`${product}-`)) {
+        throw new BuildDotenvError(
+            `Invalid config: AWS_PROFILE "${awsProfile}" does not match product "${product}" (expected "${product}-*")`,
+        );
+    }
+
+    if (!awsProfile.endsWith(`-${env}`)) {
+        logger.warn(`AWS_PROFILE "${awsProfile}" does not match environment "${env}" (expected "*-${env}")`);
+    }
+}
+
+function assertRequiredKeys(env: string, schema: ZodObject, record: EnvRecord): void {
+    const missing = Object.keys(schema.shape).filter(
+        (key) => !(schema.shape[key] as { isOptional: () => boolean }).isOptional() && !(key in record),
+    );
+
+    if (missing.length > 0) {
+        throw new BuildDotenvError(`Keys missing in .env.${env}.example: ${missing.join(", ")}`);
+    }
+}
+
+function assertSchema(env: string, schema: ZodObject, record: EnvRecord): void {
+    const result = schema.loose().safeParse(record);
+
+    if (result.success) {
+        return;
+    }
+
+    const detail = result.error.issues.map((issue) => `  ${issue.path.join(".")}: ${issue.message}`).join("\n");
+
+    throw new BuildDotenvError(`Validation failed for env "${env}":\n${detail}`);
+}
+
+function warnDuplicateKeys(
+    layers: readonly {
+        readonly source: string;
+        readonly keys: readonly string[];
+    }[],
+): void {
+    const seen = new Map<string, string>();
+
+    for (const layer of layers) {
+        for (const key of layer.keys) {
+            const previous = seen.get(key);
+
+            if (previous) {
+                logger.warn(`${layer.source} overrides key "${key}" (from ${previous})`);
             }
-        },
-        defaultExport: (mod: unknown, configPath: string): ResolvedConfig => {
-            if (!mod || typeof mod !== "object" || !("default" in mod)) {
-                throw new BuildDotenvError(`Config file must have a default export: ${configPath}`);
+
+            seen.set(key, layer.source);
+        }
+    }
+}
+
+async function readConfig(dir: string): Promise<ResolvedConfig> {
+    const configPath = path.resolve(dir, "env.config.mjs");
+
+    const mod: unknown = await import(pathToFileURL(configPath).href);
+
+    if (!mod || typeof mod !== "object" || !("default" in mod)) {
+        throw new BuildDotenvError(`Config file must have a default export: ${configPath}`);
+    }
+
+    return (mod as { default: ResolvedConfig }).default;
+}
+
+async function readExample(dir: string, env: string): Promise<Record<string, string>> {
+    const candidates = [`.env.${env}.example`, ".env.example"];
+
+    for (const candidate of candidates) {
+        const filePath = path.join(dir, candidate);
+
+        try {
+            return parse(await readFile(filePath, "utf8"));
+        } catch (error) {
+            const err = error as NodeJS.ErrnoException;
+
+            if (err.code !== "ENOENT") {
+                throw err;
             }
+        }
+    }
 
-            return (mod as { default: ResolvedConfig }).default;
-        },
-        environmentExists: (env: string, config: ResolvedConfig): ResolvedEnvDef => {
-            const envDef = config.envs[env];
+    throw new BuildDotenvError(`Example file not found for env "${env}"`);
+}
 
-            if (!envDef) {
-                throw new BuildDotenvError(
-                    `Invalid config: Environment "${env}" not found in config. Available: ${Object.keys(config.envs).join(", ")}`,
-                );
-            }
+function splitExampleVars(example: Record<string, string>): {
+    fileEnvs: EnvVar[];
+    ssmRefs: EnvVar[];
+} {
+    const fileEnvs: EnvVar[] = [];
+    const ssmRefs: EnvVar[] = [];
 
-            return envDef;
-        },
-    },
-    runtime: {
-        awsProfile: (product: string, env: string, awsProfile: string | undefined): void => {
-            if (!awsProfile) return;
+    for (const [key, value] of Object.entries(example)) {
+        if (value.startsWith(SSM_PREFIX)) {
+            ssmRefs.push([key, value.slice(SSM_PREFIX.length)]);
+        } else {
+            fileEnvs.push([key, value]);
+        }
+    }
 
-            if (!awsProfile.startsWith(`${product}-`)) {
-                throw new BuildDotenvError(
-                    `Invalid config: AWS_PROFILE "${awsProfile}" does not match product "${product}" (expected "${product}-*")`,
-                );
-            }
+    return { fileEnvs, ssmRefs };
+}
 
-            if (!awsProfile.endsWith(`-${env}`)) {
-                logger.warn(`AWS_PROFILE "${awsProfile}" does not match environment "${env}" (expected "*-${env}")`);
-            }
-        },
-    },
-    env: {
-        exampleFileExists: (env: string, found: string | undefined): string => {
-            if (!found) {
-                throw new BuildDotenvError(`Example file not found for env "${env}"`);
-            }
+async function writeEnv(dir: string, env: string, vars: readonly EnvVar[]): Promise<void> {
+    const envPath = path.join(dir, ".env");
 
-            return found;
-        },
-        duplicateKeys: (layers: readonly { readonly source: string; readonly keys: readonly string[] }[]): void => {
-            layers.reduce<Record<string, string>>(
-                (seen, layer) =>
-                    layer.keys.reduce((acc, key) => {
-                        const prev = acc[key];
+    const record = Object.fromEntries([...vars].toSorted(([a], [b]) => a.localeCompare(b)));
 
-                        if (prev) {
-                            logger.warn(`${layer.source} overrides key "${key}" (from ${prev})`);
-                        }
+    await writeFile(envPath, stringify(record), {
+        mode: 0o600,
+    });
 
-                        return { ...acc, [key]: layer.source };
-                    }, seen),
-                {},
-            );
-        },
-        requiredKeys: (env: string, schema: ZodObject, record: EnvRecord): void => {
-            const missing = Object.keys(schema.shape).filter(
-                (key) => !(schema.shape[key] as { isOptional: () => boolean }).isOptional() && !(key in record),
-            );
+    await chmod(envPath, 0o600);
 
-            if (missing.length > 0) {
-                throw new BuildDotenvError(`Keys missing in .env.${env}.example: ${missing.join(", ")}`);
-            }
-        },
-        schema: (env: string, schema: ZodObject, record: EnvRecord): void => {
-            const result = schema.loose().safeParse(record);
-
-            if (!result.success) {
-                const issues = result.error.issues.map((issue) => ({
-                    path: issue.path.join("."),
-                    message: issue.message,
-                }));
-
-                const detail = issues.map((issue) => `  ${issue.path}: ${issue.message}`).join("\n");
-
-                throw new BuildDotenvError(`Validation failed for env "${env}":\n${detail}`);
-            }
-        },
-    },
-};
-
-// ── Config ─────────────────────────────────────────────────────
+    logger.info(`.env created for ${env} in ${dir}`);
+}
 
 export function defineEnvSchema(config: EnvConfig): ResolvedConfig {
-    const { product, envs } = config;
+    assertProductName(config.product);
 
-    inputValidation.config.productName(product);
-
-    return { product, envs };
-}
-
-// ── IO ─────────────────────────────────────────────────────────
-
-const io = {
-    read: async (dir: string, env: string): Promise<EnvInputs> => {
-        const configPath = path.resolve(dir, "env.config.mjs");
-        const mod: unknown = await import(pathToFileURL(configPath).href);
-        const config = inputValidation.config.defaultExport(mod, configPath);
-
-        const candidates = [`.env.${env}.example`, ".env.example"];
-        const found = candidates.map((f) => path.join(dir, f)).find((p) => existsSync(p));
-        const examplePath = inputValidation.env.exampleFileExists(env, found);
-        const example = parse(await readFile(examplePath, "utf8"));
-
-        return { config, example };
-    },
-    write: async (dir: string, env: string, vars: readonly EnvVar[]): Promise<void> => {
-        const sorted = [...vars].toSorted(([a], [b]) => a.localeCompare(b));
-        const record = Object.fromEntries(sorted);
-        const envPath = path.join(dir, ".env");
-
-        await writeFile(envPath, stringify(record), { mode: 0o600 });
-        await chmod(envPath, 0o600);
-        logger.info(`.env created for ${env} in ${dir}`);
-    },
-};
-
-// ── Env ────────────────────────────────────────────────────────
-
-type EnvContext = {
-    readonly env: string;
-    readonly dir: string;
-    readonly product: string;
-    readonly schema: ZodObject;
-};
-
-type EnvState = {
-    readonly ctx: EnvContext;
-    readonly fileEnvs: readonly EnvVar[];
-    readonly configEnvs: readonly EnvVar[];
-    readonly ssmRefs: readonly EnvVar[];
-    readonly vars: readonly EnvVar[];
-};
-
-function resolveRuntime(env?: string): Pick<EnvContext, "env" | "dir"> {
     return {
-        env: env && env.length > 0 ? env : (process.env["NODE_ENV"] ?? "dev"),
-        dir: process.cwd(),
+        product: config.product,
+        envs: config.envs,
     };
 }
 
-function parseState(env: string, dir: string, { config, example }: EnvInputs): EnvState {
-    const envDef = inputValidation.config.environmentExists(env, config);
+async function buildEnv(envArg?: string): Promise<void> {
+    const env = envArg && envArg.length > 0 ? envArg : (process.env["NODE_ENV"] ?? "dev");
 
+    const dir = process.cwd();
+
+    const config = await readConfig(dir);
+
+    const envDef = config.envs[env];
+
+    if (!envDef) {
+        throw new BuildDotenvError(
+            `Invalid config: Environment "${env}" not found in config. Available: ${Object.keys(config.envs).join(
+                ", ",
+            )}`,
+        );
+    }
+
+    const example = await readExample(dir, env);
     const derived = envDef.derived ?? {};
-    const ctx: EnvContext = {
-        env,
-        dir,
-        product: config.product,
-        schema: envDef.schema,
-    };
 
-    inputValidation.env.duplicateKeys([
-        { source: "example", keys: Object.keys(example) },
-        { source: "derived", keys: Object.keys(derived) },
-        { source: "product", keys: ["PRODUCT"] },
+    warnDuplicateKeys([
+        {
+            source: "example",
+            keys: Object.keys(example),
+        },
+        {
+            source: "derived",
+            keys: Object.keys(derived),
+        },
+        {
+            source: "product",
+            keys: ["PRODUCT"],
+        },
     ]);
 
-    const { fileEnvs, ssmRefs } = Object.entries(example).reduce<Pick<EnvState, "fileEnvs" | "ssmRefs">>(
-        (acc, [key, value]) =>
-            value.startsWith(SSM_PREFIX)
-                ? { ...acc, ssmRefs: [...acc.ssmRefs, [key, value.slice(SSM_PREFIX.length)]] }
-                : { ...acc, fileEnvs: [...acc.fileEnvs, [key, value]] },
-        { fileEnvs: [], ssmRefs: [] },
-    );
-    const derivedEnvs = Object.entries(derived);
-    const productEnv = ["PRODUCT", config.product] as const;
+    const { fileEnvs, ssmRefs } = splitExampleVars(example);
 
-    return { ctx, fileEnvs, configEnvs: [...derivedEnvs, productEnv], ssmRefs, vars: [] };
-}
+    assertAwsProfile(config.product, env, process.env["AWS_PROFILE"]);
 
-// Fetch SSM values and merge every layer in precedence order: file < ssm < config (derived, product).
-async function resolveSsmState(state: EnvState): Promise<EnvState> {
-    const { ctx, fileEnvs, configEnvs, ssmRefs } = state;
+    const ssmEnvs = await fetchSsmValues(config.product, ssmRefs);
 
-    inputValidation.runtime.awsProfile(ctx.product, ctx.env, process.env["AWS_PROFILE"]);
+    const vars: EnvVar[] = [...fileEnvs, ...ssmEnvs, ...Object.entries(derived), ["PRODUCT", config.product]];
 
-    const ssmEnvs = await fetchSsmValues(ctx.product, ssmRefs);
-    const merged = [...fileEnvs, ...ssmEnvs, ...configEnvs];
+    const record = Object.fromEntries(vars);
 
-    return { ...state, ssmRefs: [], vars: merged };
-}
+    assertRequiredKeys(env, envDef.schema, record);
+    assertSchema(env, envDef.schema, record);
 
-function validateState(state: EnvState): EnvState {
-    const record = Object.fromEntries(state.vars);
-
-    inputValidation.env.requiredKeys(state.ctx.env, state.ctx.schema, record);
-    inputValidation.env.schema(state.ctx.env, state.ctx.schema, record);
-
-    return state;
-}
-
-async function buildEnv(env?: string): Promise<void> {
-    const runtime = resolveRuntime(env);
-    const inputs = await io.read(runtime.dir, runtime.env);
-    const parsed = parseState(runtime.env, runtime.dir, inputs);
-    const resolved = await resolveSsmState(parsed);
-    const validated = validateState(resolved);
-
-    await io.write(validated.ctx.dir, validated.ctx.env, validated.vars);
+    await writeEnv(dir, env, vars);
 }
 
 export const Env = {

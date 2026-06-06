@@ -14,7 +14,7 @@ export type EnvConfig = {
     envs: Record<string, EnvDef>;
 };
 
-export type ResolvedEnvDef = Readonly<{
+type ResolvedEnvDef = Readonly<{
     schema: ZodObject;
     derived?: Readonly<Record<string, string>>;
 }>;

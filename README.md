@@ -134,3 +134,65 @@ SSM parameter names are constructed as `{product}-{paramName}`:
 | `ssm:api-key-dev`  | `myapp-api-key-dev` |
 
 AWS credentials follow the default credential chain. Set `AWS_PROFILE` to select a profile.
+
+## Versioning and Publishing
+
+This package uses [Changesets](https://github.com/changesets/changesets) to manage versioning and publishing.
+
+### Adding a changeset
+
+When making changes that should trigger a new release, add a changeset to your PR:
+
+```bash
+pnpm changeset
+```
+
+This will prompt you to:
+
+1. Select the type of version bump (patch, minor, or major)
+2. Provide a summary of the changes
+
+The changeset file will be created in the `.changeset/` directory and should be committed with your PR.
+
+### Alpha releases
+
+To publish a prerelease for testing before a full release:
+
+1. Enter prerelease mode:
+
+   ```bash
+   pnpm changeset pre enter alpha
+   ```
+
+Repeat steps 2–3 for each alpha iteration:
+
+2. Apply versioning (creates prerelease versions like `1.2.0-alpha.0`):
+
+   ```bash
+   pnpm changeset version
+   ```
+
+3. Publish:
+
+   ```bash
+   rm -rf dist && pnpm build
+   pnpm changeset publish
+   ```
+
+4. Exit prerelease mode and commit:
+
+   ```bash
+   pnpm changeset pre exit && rm -f .changeset/pre.json
+   git checkout -- CHANGELOG.md || true
+   git add . && git commit -m "release: alpha prerelease"
+   ```
+
+### Release process
+
+When PRs with changesets are merged to `main`:
+
+1. The release workflow automatically creates a "Version Packages" PR that aggregates all pending changesets
+2. When this PR is merged, the package is automatically published to the registry
+
+> [!NOTE]
+> For GitHub Actions in other repositories to access this package using the default `GITHUB_TOKEN` secret, the package visibility must be set to _Internal_. This is because `GITHUB_TOKEN` is scoped to the repository running the workflow. This has already been configured for this package, but the same setting must be applied to any new packages published from this repository.
