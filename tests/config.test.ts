@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { z } from "zod";
 
-import { defineEnvSchema } from "@/config.js";
+import { defineEnvSchema } from "@/env.js";
 
 describe("defineEnvSchema", () => {
     it("returns resolved config for valid input", () => {

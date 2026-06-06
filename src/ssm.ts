@@ -2,7 +2,7 @@ import { GetParametersCommand, SSMClient } from "@aws-sdk/client-ssm";
 
 import { logger } from "./logger.js";
 import { SsmError } from "./errors.js";
-import { EnvType, type SsmEnv } from "./types.js";
+import type { EnvVar } from "./types.js";
 
 const BATCH_SIZE = 10;
 
@@ -12,9 +12,9 @@ function toBatches<T>(items: readonly T[], size: number): T[][] {
 
 export async function fetchSsmValues(
     product: string,
-    mappings: readonly SsmEnv[],
+    mappings: readonly EnvVar[],
     client?: SSMClient,
-): Promise<readonly SsmEnv[]> {
+): Promise<readonly EnvVar[]> {
     if (mappings.length === 0) return [];
 
     const envKeysBySsmName = mappings.reduce<Record<string, string[]>>((acc, m) => {
@@ -42,11 +42,11 @@ export async function fetchSsmValues(
                 throw new SsmError(names, "not_found");
             }
 
-            return params.flatMap((p): SsmEnv[] => {
+            return params.flatMap((p): EnvVar[] => {
                 const { Name: name, Value: value } = p;
 
                 if (name && value != null) {
-                    return (envKeysBySsmName[name] ?? []).map((key) => ({ key, value, type: EnvType.SSM }));
+                    return (envKeysBySsmName[name] ?? []).map((key) => ({ key, value }));
                 }
 
                 logger.warn(`SSM parameter missing Name or Value: ${name ?? "(unknown)"}`);

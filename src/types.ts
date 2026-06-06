@@ -1,32 +1,9 @@
 import type { ZodObject } from "zod";
 
-export const EnvType = {
-    SSM: "SSM",
-    FILE: "FILE",
-    CONFIG: "CONFIG",
-} as const;
-
-export type EnvType = (typeof EnvType)[keyof typeof EnvType];
-
-export type FileEnv = Readonly<{
+export type EnvVar = Readonly<{
     key: string;
     value: string;
-    type: typeof EnvType.FILE;
 }>;
-
-export type SsmEnv = Readonly<{
-    key: string;
-    value: string;
-    type: typeof EnvType.SSM;
-}>;
-
-export type ConfigEnv = Readonly<{
-    key: string;
-    value: string;
-    type: typeof EnvType.CONFIG;
-}>;
-
-export type Env = FileEnv | SsmEnv | ConfigEnv;
 
 export const SSM_PREFIX = "ssm:";
 
