@@ -124,6 +124,8 @@ describe("Env.build", () => {
     });
 
     it("throws when env is not in config", async () => {
+        example("prod", "FOO=bar\n");
+
         await expect(Env.build("prod")).rejects.toThrow('Environment "prod" not found in config');
     });
 

@@ -1,7 +1,7 @@
 import { GetParametersCommand, SSMClient } from "@aws-sdk/client-ssm";
 
 import { logger } from "./logger.js";
-import { SsmError } from "./errors.js";
+import { BuildDotenvError } from "./errors.js";
 import type { EnvVar } from "./types.js";
 
 const BATCH_SIZE = 10;
@@ -33,13 +33,13 @@ export async function fetchSsmValues(
             const invalid = result.InvalidParameters ?? [];
 
             if (invalid.length > 0) {
-                throw new SsmError(invalid, "invalid");
+                throw new BuildDotenvError(`Invalid SSM parameters: ${invalid.join(", ")}`);
             }
 
             const params = result.Parameters ?? [];
 
             if (params.length === 0) {
-                throw new SsmError(names, "not_found");
+                throw new BuildDotenvError(`SSM parameters not found: ${names.join(", ")}`);
             }
 
             return params.flatMap((p): EnvVar[] => {
