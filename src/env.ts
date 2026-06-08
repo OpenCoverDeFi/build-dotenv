@@ -3,7 +3,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { parse, stringify } from "envfile";
-import type { ZodObject } from "zod";
+import type { ZodObject, ZodType } from "zod";
 
 import { logger } from "./logger.js";
 import { BuildDotenvError } from "./errors.js";
@@ -36,7 +36,7 @@ function assertAwsProfile(product: string, env: string | undefined, awsProfile: 
 
 function assertRequiredKeys(env: string | undefined, schema: ZodObject, record: EnvRecord): void {
     const missing = Object.keys(schema.shape).filter(
-        (key) => !(schema.shape[key] as { isOptional: () => boolean }).isOptional() && !(key in record),
+        (key) => !(schema.shape[key] as ZodType).safeParse().success && !(key in record),
     );
 
     if (missing.length > 0) {
@@ -114,10 +114,7 @@ async function writeEnv(dir: string, env: string | undefined, vars: readonly Env
 
     const record = Object.fromEntries([...vars].toSorted(([a], [b]) => a.localeCompare(b)));
 
-    await writeFile(envPath, stringify(record), {
-        mode: 0o600,
-    });
-
+    await writeFile(envPath, stringify(record));
     await chmod(envPath, 0o600);
 
     logger.info(`.env created${env ? ` for ${env}` : ""} in ${dir}`);

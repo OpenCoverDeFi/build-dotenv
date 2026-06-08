@@ -46,6 +46,20 @@ async function fetchBatches(ssm: SSMClient, names: readonly string[]): Promise<R
     return results.reduce<Record<string, string>>((acc, result) => ({ ...acc, ...result }), {});
 }
 
+function warnDuplicateSsmMappings(requests: readonly { envKey: string; ssmName: string }[]): void {
+    const envKeysBySsmName = new Map<string, string[]>();
+
+    for (const { envKey, ssmName } of requests) {
+        envKeysBySsmName.set(ssmName, [...(envKeysBySsmName.get(ssmName) ?? []), envKey]);
+    }
+
+    for (const [ssmName, envKeys] of envKeysBySsmName) {
+        if (envKeys.length > 1) {
+            logger.warn(`SSM parameter ${ssmName} is mapped to multiple env keys: ${envKeys.join(", ")}`);
+        }
+    }
+}
+
 export async function fetchSsmValues(
     product: string,
     mappings: readonly EnvVar[],
@@ -60,6 +74,8 @@ export async function fetchSsmValues(
         envKey,
         ssmName: `${product}-${parameter}`,
     }));
+    warnDuplicateSsmMappings(requests);
+
     const valuesByName = await fetchBatches(
         ssm,
         requests.map(({ ssmName }) => ssmName),

@@ -116,6 +116,26 @@ describe("fetchSsmValues", () => {
         ]);
     });
 
+    it("warns when multiple env keys map to the same SSM parameter", async () => {
+        const { logger } = await import("@/logger.js");
+
+        sendMock.mockResolvedValueOnce({
+            Parameters: [{ Name: "myapp-shared-secret", Value: "secret123" }],
+            InvalidParameters: [],
+        });
+
+        const mappings: EnvVar[] = [
+            ["DB_PASSWORD", "shared-secret"],
+            ["CACHE_PASSWORD", "shared-secret"],
+        ];
+
+        await fetchSsmValues("myapp", mappings, client);
+
+        expect(logger.warn).toHaveBeenCalledWith(
+            "SSM parameter myapp-shared-secret is mapped to multiple env keys: DB_PASSWORD, CACHE_PASSWORD",
+        );
+    });
+
     it("warns when parameter has missing Name or Value", async () => {
         const { logger } = await import("@/logger.js");
 
