@@ -138,10 +138,12 @@ describe("cli", () => {
             rmSync(dir, { recursive: true, force: true });
         });
 
-        it("throws when AWS_PROFILE does not start with product", async () => {
+        it("warns when AWS_PROFILE does not start with product", async () => {
             process.env["AWS_PROFILE"] = "otherapp-dev";
 
-            await expect(Env.build("dev")).rejects.toThrow('does not match product "myapp"');
+            await Env.build("dev");
+
+            expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('does not match product "myapp"'));
         });
 
         it("passes when AWS_PROFILE matches product and env", async () => {

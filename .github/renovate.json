@@ -1,7 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:best-practices", "security:openssf-scorecard", ":enableVulnerabilityAlerts", "schedule:weekdays"],
-  "enabledManagers": ["npm", "github-actions", "dockerfile", "docker-compose"],
+  "enabledManagers": ["npm", "github-actions"],
   "lockFileMaintenance": {
     "automerge": true,
     "addLabels": ["dependencies", "lockfile", "automerge"]

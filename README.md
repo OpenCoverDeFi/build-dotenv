@@ -77,6 +77,8 @@ PORT=3000
 ```
 
 Values prefixed with `ssm:` are resolved from AWS SSM Parameter Store. Plain values are kept as-is.
+SSM parameter names are prefixed with the configured product when they are fetched from AWS. For example,
+`ssm:api-key-dev` with `product: "myapp"` reads `myapp-api-key-dev`.
 
 Shell variable references like `${VAR}` are preserved as-is in the output `.env` — they expand when the file is sourced. This is useful for computed values like connection strings:
 
@@ -135,16 +137,21 @@ SSM parameter names are constructed as `{product}-{paramName}`:
 
 AWS credentials follow the default credential chain. Set `AWS_PROFILE` to select a profile.
 
-When `AWS_PROFILE` is set, it is validated against the config to guard against pointing at the wrong account:
+When `AWS_PROFILE` is set, it is checked against the config to guard against pointing at the wrong account:
 
-- It **must** start with `{product}-` (e.g. `myapp-`). Otherwise the build fails with an error.
-- It **should** end with `-{env}` (e.g. `-dev`). A mismatch only logs a warning, since profile-per-environment is a convention rather than a hard requirement.
+- It **should** start with `{product}-` (e.g. `myapp-`).
+- It **should** end with `-{env}` (e.g. `-dev`).
+
+Profile mismatches log warnings instead of failing the build, since profile names are conventions and AWS credentials
+can also come from the default credential chain.
 
 If `AWS_PROFILE` is unset, validation is skipped and the default credential chain is used as-is.
 
 ## Output file permissions
 
-The generated `.env` is written with `0600` permissions (owner read/write only), since it can contain resolved secrets. This is enforced explicitly, so the mode is applied even when an existing `.env` is overwritten.
+The generated `.env` is written with `0600` permissions (owner read/write only), since it can contain resolved secrets
+and the tool needs to overwrite it on later runs. This is enforced explicitly, so the mode is applied even when an
+existing `.env` is overwritten.
 
 ## Versioning and Publishing
 

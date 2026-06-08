@@ -4,25 +4,19 @@
 
 # Dependency directories
 node_modules
+pnpm-error.log*
 
 # Test directories
 coverage
 
 # Build directories
 dist
-target
 
 # Optional eslint cache
 .eslintcache
 
 # Jetbrains IDEs
-.idea/
+.idea
 
 # macOS folder attributes
 .DS_Store
-
-# pnpm 
-pnpm-store
-pnpm-error.log*
-yarn.lock
-package-lock.json

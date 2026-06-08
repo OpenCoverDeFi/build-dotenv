@@ -26,9 +26,7 @@ function assertAwsProfile(product: string, env: string, awsProfile: string | und
     }
 
     if (!awsProfile.startsWith(`${product}-`)) {
-        throw new BuildDotenvError(
-            `Invalid config: AWS_PROFILE "${awsProfile}" does not match product "${product}" (expected "${product}-*")`,
-        );
+        logger.warn(`AWS_PROFILE "${awsProfile}" does not match product "${product}" (expected "${product}-*")`);
     }
 
     if (!awsProfile.endsWith(`-${env}`)) {
