@@ -316,7 +316,7 @@ describe('Env.build', () => {
 
         await Env.build('quotes');
 
-        expect(dotenv()).toContain('MSG="bar # not a comment"');
+        expect(dotenv()).toContain('MSG=bar # not a comment');
     });
 
     it('allows comments after quoted values', async () => {
@@ -327,20 +327,20 @@ describe('Env.build', () => {
         expect(dotenv()).toContain('MSG=hello world');
     });
 
-    it('decodes escape sequences in double-quoted values and re-encodes them', async () => {
+    it('throws when a parsed value is multiline', async () => {
         example('quotes', 'MSG="line1\\nline2"\n');
 
-        await Env.build('quotes');
-
-        expect(dotenv()).toContain(String.raw`MSG="line1\nline2"`);
+        await expect(Env.build('quotes')).rejects.toThrow(
+            'Invalid env value for "MSG": multiline values are not supported'
+        );
     });
 
-    it('preserves surrounding whitespace via quoting', async () => {
+    it('writes surrounding whitespace without re-quoting', async () => {
         example('quotes', 'MSG="  spaced  "\n');
 
         await Env.build('quotes');
 
-        expect(dotenv()).toContain('MSG="  spaced  "');
+        expect(dotenv()).toContain('MSG=  spaced  ');
     });
 
     it('throws when an env line has an empty key', async () => {

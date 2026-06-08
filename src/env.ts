@@ -54,18 +54,11 @@ function parseEnv(contents: string, fileName: string): Record<string, string> {
 
 function stringifyEnv(record: Record<string, string>): string {
     const lines = Object.entries(record).map(([key, value]) => {
-        const escaped = value
-            .replaceAll('\\', '\\\\')
-            .replaceAll('"', String.raw`\"`)
-            .replaceAll('\n', String.raw`\n`)
-            .replaceAll('\r', String.raw`\r`)
-            .replaceAll('\t', String.raw`\t`);
-        const formatted =
-            /[\n\r\t]/.test(value) || /^["']/.test(value) || /^\s|\s$/.test(value) || /\s#/.test(value)
-                ? `"${escaped}"`
-                : value;
+        if (/[\n\r]/.test(value)) {
+            throw new BuildDotenvError(`Invalid env value for "${key}": multiline values are not supported`);
+        }
 
-        return `${key}=${formatted}`;
+        return `${key}=${value}`;
     });
 
     return lines.length > 0 ? `${lines.join('\n')}\n` : '';
