@@ -11,7 +11,7 @@ pnpm add -D @OpenCoverDeFi/build-dotenv zod
 Install it as a dev dependency because `build-dotenv` is a build/setup CLI. If a package runs it after installing
 production dependencies only, install it as a normal dependency instead.
 
-## Using this from another package
+## How to use
 
 Use this package as a project-local `.env` generator. A consuming package should install it, define an `env.config.mjs` file at the package root, keep checked-in `.env.example` or `.env.*.example` files, and run the `build-dotenv` CLI before starting or deploying the service.
 
