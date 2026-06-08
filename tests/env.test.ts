@@ -343,28 +343,10 @@ describe('Env.build', () => {
         expect(dotenv()).toContain('MSG=  spaced  ');
     });
 
-    it('throws when an env line has an empty key', async () => {
-        example('foo', '=bar\n');
-
-        await expect(Env.build('foo')).rejects.toThrow('Invalid env key in .env.foo.example:1');
-    });
-
-    it('throws when an env key is duplicated', async () => {
-        example('foo', 'FOO=one\nFOO=two\n');
-
-        await expect(Env.build('foo')).rejects.toThrow('Duplicate env key "FOO" in .env.foo.example:2');
-    });
-
-    it('throws when a quoted value has unexpected trailing text', async () => {
-        example('quotes', 'MSG="hello"junk\n');
-
-        await expect(Env.build('quotes')).rejects.toThrow('Invalid quoted env value in .env.quotes.example:1');
-    });
-
-    it('throws when an env line is missing a separator', async () => {
+    it('throws through schema validation when an env line is missing a separator', async () => {
         example('foo', 'FOO\n');
 
-        await expect(Env.build('foo')).rejects.toThrow('Invalid env line in .env.foo.example:1');
+        await expect(Env.build('foo')).rejects.toThrow('Keys missing in .env.foo.example: FOO');
     });
 });
 

@@ -2,6 +2,7 @@ import { chmod, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { parse } from 'dotenv';
 import type { ZodObject, ZodType } from 'zod';
 
 import { logger } from './logger.js';
@@ -10,47 +11,6 @@ import { fetchSsmValues } from './ssm.js';
 import { SSM_PREFIX, type EnvConfig, type EnvVar, type ResolvedConfig } from './types.js';
 
 type EnvRecord = Readonly<Record<string, string>>;
-
-function parseEnv(contents: string, fileName: string): Record<string, string> {
-    return contents
-        .split(/\r?\n/)
-        .map((line, index) => ({ line: line.trim(), lineNumber: index + 1 }))
-        .filter(({ line }) => line && !line.startsWith('#'))
-        .reduce<Record<string, string>>((record, { line, lineNumber }) => {
-            const separator = line.indexOf('=');
-
-            if (separator === -1) {
-                throw new BuildDotenvError(`Invalid env line in ${fileName}:${String(lineNumber)}`);
-            }
-
-            const key = line.slice(0, separator).trim();
-
-            if (!key) {
-                throw new BuildDotenvError(`Invalid env key in ${fileName}:${String(lineNumber)}`);
-            }
-
-            if (key in record) {
-                throw new BuildDotenvError(`Duplicate env key "${key}" in ${fileName}:${String(lineNumber)}`);
-            }
-
-            const rawValue = line.slice(separator + 1).trim();
-            const doubleQuoted = /^"((?:\\.|[^"\\])*)"(?:\s+#.*)?$/.exec(rawValue);
-            const singleQuoted = /^'([^']*)'(?:\s+#.*)?$/.exec(rawValue);
-
-            if ((rawValue.startsWith('"') || rawValue.startsWith("'")) && !doubleQuoted && !singleQuoted) {
-                throw new BuildDotenvError(`Invalid quoted env value in ${fileName}:${String(lineNumber)}`);
-            }
-
-            const value = doubleQuoted
-                ? (doubleQuoted[1] ?? '').replaceAll(
-                      /\\([nrt"\\])/g,
-                      (_, char: string) => ({ n: '\n', r: '\r', t: '\t', '"': '"', '\\': '\\' })[char] ?? char
-                  )
-                : (singleQuoted?.[1] ?? rawValue.replace(/\s+#.*$/, '').trim());
-
-            return { ...record, [key]: value };
-        }, {});
-}
 
 function stringifyEnv(record: Record<string, string>): string {
     const lines = Object.entries(record).map(([key, value]) => {
@@ -133,7 +93,7 @@ async function readExample(dir: string, env?: string): Promise<Record<string, st
     const fileName = env ? `.env.${env}.example` : '.env.example';
 
     try {
-        return parseEnv(await readFile(path.join(dir, fileName), 'utf8'), fileName);
+        return parse(await readFile(path.join(dir, fileName), 'utf8'));
     } catch (error) {
         const err = error as NodeJS.ErrnoException;
 
