@@ -5,8 +5,11 @@ Zod-validated `.env` builder that resolves AWS SSM parameters. Reads `.env.examp
 ## Install
 
 ```sh
-pnpm add @OpenCoverDeFi/build-dotenv zod
+pnpm add -D @OpenCoverDeFi/build-dotenv zod
 ```
+
+Install it as a dev dependency because `build-dotenv` is a build/setup CLI. If a package runs it after installing
+production dependencies only, install it as a normal dependency instead.
 
 ## Using this from another package
 
