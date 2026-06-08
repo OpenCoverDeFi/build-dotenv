@@ -36,7 +36,7 @@ function assertAwsProfile(product: string, env: string | undefined, awsProfile: 
 
 function assertRequiredKeys(env: string | undefined, schema: ZodObject, record: EnvRecord): void {
     const missing = Object.keys(schema.shape).filter(
-        (key) => !(schema.shape[key] as ZodType).safeParse().success && !(key in record),
+        (key) => !(schema.shape[key] as ZodType).safeParse(void 0).success && !(key in record),
     );
 
     if (missing.length > 0) {
