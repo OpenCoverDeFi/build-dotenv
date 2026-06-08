@@ -1,6 +1,6 @@
 import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
 
 import { Env } from "@/env.js";
 import { BuildDotenvError } from "@/errors.js";
@@ -128,6 +128,12 @@ describe("Env.build", () => {
         example("prod", "FOO=bar\n");
 
         await expect(Env.build("prod")).rejects.toThrow('Environment "prod" not found in config');
+    });
+
+    it("does not fall back to .env.example for named envs", async () => {
+        writeFileSync(path.join(dir, ".env.example"), "FOO=bar\n");
+
+        await expect(Env.build("foo")).rejects.toThrow("Example file not found: .env.foo.example");
     });
 
     it("throws BuildDotenvError when config has no default export", async () => {
@@ -286,5 +292,90 @@ describe("Env.build", () => {
         await Env.build("quotes");
 
         expect(dotenv()).toContain("MSG=");
+    });
+});
+
+describe("Env.build single-env config", () => {
+    const originalCwd = process.cwd();
+    const originalAwsProfile = process.env["AWS_PROFILE"];
+    let dir: string;
+
+    beforeEach(() => {
+        dir = mkdtempSync(path.join(originalCwd, "tmp-single-env-test-"));
+        process.chdir(dir);
+        delete process.env["AWS_PROFILE"];
+        vi.clearAllMocks();
+    });
+
+    afterEach(() => {
+        process.chdir(originalCwd);
+
+        if (originalAwsProfile === undefined) delete process.env["AWS_PROFILE"];
+        else process.env["AWS_PROFILE"] = originalAwsProfile;
+
+        rmSync(dir, { recursive: true, force: true });
+    });
+
+    function writeSingleConfig(extra = ""): void {
+        writeFileSync(
+            path.join(dir, "env.config.mjs"),
+            [
+                `import { z } from "zod";`,
+                `export default {`,
+                `    product: "myapp",`,
+                `    schema: z.object({ FOO: z.string(), POSTGRES_UID: z.string().optional() }),`,
+                extra,
+                `};`,
+            ]
+                .filter(Boolean)
+                .join("\n"),
+        );
+    }
+
+    function dotenv(): string {
+        return readFileSync(path.join(dir, ".env"), "utf8");
+    }
+
+    it("writes .env from .env.example", async () => {
+        writeSingleConfig();
+        writeFileSync(path.join(dir, ".env.example"), "FOO=bar\n");
+
+        await Env.build();
+
+        expect(dotenv()).toContain("FOO=bar");
+        expect(dotenv()).toContain("PRODUCT=myapp");
+    });
+
+    it("merges top-level derived values", async () => {
+        writeSingleConfig(`    derived: { POSTGRES_UID: "1000" },`);
+        writeFileSync(path.join(dir, ".env.example"), "FOO=bar\n");
+
+        await Env.build();
+
+        expect(dotenv()).toContain("POSTGRES_UID=1000");
+    });
+
+    it("resolves SSM refs with product prefix", async () => {
+        writeSingleConfig();
+        writeFileSync(path.join(dir, ".env.example"), "FOO=ssm:foo\n");
+        sendMock.mockResolvedValueOnce({
+            Parameters: [{ Name: "myapp-foo", Value: "secret" }],
+            InvalidParameters: [],
+        });
+
+        await Env.build();
+
+        expect(sendMock).toHaveBeenCalledTimes(1);
+        expect(dotenv()).toContain("FOO=secret");
+    });
+
+    it("warns and ignores env arguments", async () => {
+        writeSingleConfig();
+        writeFileSync(path.join(dir, ".env.example"), "FOO=bar\n");
+
+        await Env.build("prod");
+
+        expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining("does not define named environments"));
+        expect(dotenv()).toContain("FOO=bar");
     });
 });

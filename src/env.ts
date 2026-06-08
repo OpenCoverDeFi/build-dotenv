@@ -20,7 +20,7 @@ function assertProductName(product: string): void {
     }
 }
 
-function assertAwsProfile(product: string, env: string, awsProfile: string | undefined): void {
+function assertAwsProfile(product: string, env: string | undefined, awsProfile: string | undefined): void {
     if (!awsProfile) {
         return;
     }
@@ -29,22 +29,24 @@ function assertAwsProfile(product: string, env: string, awsProfile: string | und
         logger.warn(`AWS_PROFILE "${awsProfile}" does not match product "${product}" (expected "${product}-*")`);
     }
 
-    if (!awsProfile.endsWith(`-${env}`)) {
+    if (env && !awsProfile.endsWith(`-${env}`)) {
         logger.warn(`AWS_PROFILE "${awsProfile}" does not match environment "${env}" (expected "*-${env}")`);
     }
 }
 
-function assertRequiredKeys(env: string, schema: ZodObject, record: EnvRecord): void {
+function assertRequiredKeys(env: string | undefined, schema: ZodObject, record: EnvRecord): void {
     const missing = Object.keys(schema.shape).filter(
         (key) => !(schema.shape[key] as { isOptional: () => boolean }).isOptional() && !(key in record),
     );
 
     if (missing.length > 0) {
-        throw new BuildDotenvError(`Keys missing in .env.${env}.example: ${missing.join(", ")}`);
+        throw new BuildDotenvError(
+            `Keys missing in ${env ? `.env.${env}.example` : ".env.example"}: ${missing.join(", ")}`,
+        );
     }
 }
 
-function assertSchema(env: string, schema: ZodObject, record: EnvRecord): void {
+function assertSchema(env: string | undefined, schema: ZodObject, record: EnvRecord): void {
     const result = schema.loose().safeParse(record);
 
     if (result.success) {
@@ -53,7 +55,7 @@ function assertSchema(env: string, schema: ZodObject, record: EnvRecord): void {
 
     const detail = result.error.issues.map((issue) => `  ${issue.path.join(".")}: ${issue.message}`).join("\n");
 
-    throw new BuildDotenvError(`Validation failed for env "${env}":\n${detail}`);
+    throw new BuildDotenvError(`Validation failed for ${env ? `env "${env}"` : ".env.example"}:\n${detail}`);
 }
 
 function warnDuplicateKeys(
@@ -75,36 +77,20 @@ function warnDuplicateKeys(
         }, {});
 }
 
-async function readConfig(dir: string): Promise<ResolvedConfig> {
-    const configPath = path.resolve(dir, "env.config.mjs");
+async function readExample(dir: string, env?: string): Promise<Record<string, string>> {
+    const fileName = env ? `.env.${env}.example` : ".env.example";
 
-    const mod: unknown = await import(pathToFileURL(configPath).href);
+    try {
+        return parse(await readFile(path.join(dir, fileName), "utf8"));
+    } catch (error) {
+        const err = error as NodeJS.ErrnoException;
 
-    if (!mod || typeof mod !== "object" || !("default" in mod)) {
-        throw new BuildDotenvError(`Config file must have a default export: ${configPath}`);
-    }
-
-    return (mod as { default: ResolvedConfig }).default;
-}
-
-async function readExample(dir: string, env: string): Promise<Record<string, string>> {
-    const candidates = [`.env.${env}.example`, ".env.example"];
-
-    for (const candidate of candidates) {
-        const filePath = path.join(dir, candidate);
-
-        try {
-            return parse(await readFile(filePath, "utf8"));
-        } catch (error) {
-            const err = error as NodeJS.ErrnoException;
-
-            if (err.code !== "ENOENT") {
-                throw err;
-            }
+        if (err.code === "ENOENT") {
+            throw new BuildDotenvError(`Example file not found: ${fileName}`);
         }
-    }
 
-    throw new BuildDotenvError(`Example file not found for env "${env}"`);
+        throw err;
+    }
 }
 
 function splitExampleVars(example: Record<string, string>): {
@@ -123,7 +109,7 @@ function splitExampleVars(example: Record<string, string>): {
     );
 }
 
-async function writeEnv(dir: string, env: string, vars: readonly EnvVar[]): Promise<void> {
+async function writeEnv(dir: string, env: string | undefined, vars: readonly EnvVar[]): Promise<void> {
     const envPath = path.join(dir, ".env");
 
     const record = Object.fromEntries([...vars].toSorted(([a], [b]) => a.localeCompare(b)));
@@ -134,37 +120,77 @@ async function writeEnv(dir: string, env: string, vars: readonly EnvVar[]): Prom
 
     await chmod(envPath, 0o600);
 
-    logger.info(`.env created for ${env} in ${dir}`);
+    logger.info(`.env created${env ? ` for ${env}` : ""} in ${dir}`);
 }
 
 export function defineEnvSchema(config: EnvConfig): ResolvedConfig {
     assertProductName(config.product);
 
-    return {
-        product: config.product,
-        envs: config.envs,
-    };
+    const hasEnvs = "envs" in config && config.envs !== undefined;
+    const hasSchema = "schema" in config && config.schema !== undefined;
+    const hasDerived = "derived" in config && config.derived !== undefined;
+
+    if (hasEnvs && (hasSchema || hasDerived)) {
+        throw new BuildDotenvError("Invalid config: Provide either top-level schema/derived or envs, not both");
+    }
+
+    if (!hasEnvs && !hasSchema) {
+        throw new BuildDotenvError("Invalid config: Single-env config requires a top-level schema");
+    }
+
+    return config;
+}
+
+async function readConfig(dir: string): Promise<ResolvedConfig> {
+    const configPath = path.resolve(dir, "env.config.mjs");
+
+    const mod: unknown = await import(pathToFileURL(configPath).href);
+
+    if (!mod || typeof mod !== "object" || !("default" in mod)) {
+        throw new BuildDotenvError(`Config file must have a default export: ${configPath}`);
+    }
+
+    return defineEnvSchema((mod as { default: EnvConfig }).default);
 }
 
 async function buildEnv(envArg?: string): Promise<void> {
-    const env = envArg && envArg.length > 0 ? envArg : (process.env["NODE_ENV"] ?? "dev");
-
     const dir = process.cwd();
 
     const config = await readConfig(dir);
+    const envArgValue = envArg && envArg.length > 0 ? envArg : undefined;
+    let env: string | undefined;
+    let schema: ZodObject;
+    let derived: Readonly<Record<string, string>>;
 
-    const envDef = config.envs[env];
+    if ("envs" in config && config.envs) {
+        env = envArgValue ?? "dev";
 
-    if (!envDef) {
-        throw new BuildDotenvError(
-            `Invalid config: Environment "${env}" not found in config. Available: ${Object.keys(config.envs).join(
-                ", ",
-            )}`,
-        );
+        if (!envArgValue) {
+            logger.warn('Environment argument was not provided, falling back to "dev"');
+        }
+
+        const envDef = config.envs[env];
+
+        if (!envDef) {
+            throw new BuildDotenvError(
+                `Invalid config: Environment "${env}" not found in config. Available: ${Object.keys(config.envs).join(
+                    ", ",
+                )}`,
+            );
+        }
+
+        schema = envDef.schema;
+        derived = envDef.derived ?? {};
+    } else {
+        if (envArgValue) {
+            logger.warn(`Single-env config does not define named environments, ignoring "${envArgValue}"`);
+        }
+
+        schema = config.schema;
+        derived = config.derived ?? {};
     }
 
     const example = await readExample(dir, env);
-    const derived = envDef.derived ?? {};
 
     warnDuplicateKeys([
         {
@@ -191,8 +217,8 @@ async function buildEnv(envArg?: string): Promise<void> {
 
     const record = Object.fromEntries(vars);
 
-    assertRequiredKeys(env, envDef.schema, record);
-    assertSchema(env, envDef.schema, record);
+    assertRequiredKeys(env, schema, record);
+    assertSchema(env, schema, record);
 
     await writeEnv(dir, env, vars);
 }

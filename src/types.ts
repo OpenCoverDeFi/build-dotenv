@@ -9,17 +9,20 @@ export type EnvDef = {
     derived?: Record<string, string>;
 };
 
-export type EnvConfig = {
+type SingleEnvConfig = {
     product: string;
-    envs: Record<string, EnvDef>;
+    schema: ZodObject;
+    derived?: Record<string, string>;
+    envs?: never;
 };
 
-type ResolvedEnvDef = Readonly<{
-    schema: ZodObject;
-    derived?: Readonly<Record<string, string>>;
-}>;
-
-export type ResolvedConfig = Readonly<{
+type MultiEnvConfig = {
     product: string;
-    envs: Readonly<Record<string, ResolvedEnvDef>>;
-}>;
+    envs: Record<string, EnvDef>;
+    schema?: never;
+    derived?: never;
+};
+
+export type EnvConfig = SingleEnvConfig | MultiEnvConfig;
+
+export type ResolvedConfig = Readonly<EnvConfig>;

@@ -18,7 +18,37 @@ describe("defineEnvSchema", () => {
         });
 
         expect(config.product).toBe("myapp");
-        expect(config.envs["dev"]?.schema).toBeDefined();
+
+        const envs = config.envs;
+
+        if (!envs) {
+            throw new Error("Expected multi-env config");
+        }
+
+        expect(envs["dev"]?.schema).toBeDefined();
+    });
+
+    it("returns resolved config for single-env input", () => {
+        const schema = z.object({
+            DATABASE_URL: z.string(),
+        });
+
+        const config = defineEnvSchema({
+            product: "myapp",
+            schema,
+            derived: {
+                POSTGRES_UID: "1000",
+            },
+        });
+
+        expect(config.product).toBe("myapp");
+
+        if ("envs" in config) {
+            throw new Error("Expected single-env config");
+        }
+
+        expect(config.schema).toBe(schema);
+        expect(config.derived).toEqual({ POSTGRES_UID: "1000" });
     });
 
     it("throws on invalid product name", () => {
@@ -53,6 +83,39 @@ describe("defineEnvSchema", () => {
             },
         });
 
-        expect(Object.keys(config.envs)).toEqual(["dev", "prod"]);
+        const envs = config.envs;
+
+        if (!envs) {
+            throw new Error("Expected multi-env config");
+        }
+
+        expect(Object.keys(envs)).toEqual(["dev", "prod"]);
+    });
+
+    it("throws when top-level schema and envs are both provided", () => {
+        const schema = z.object({
+            DATABASE_URL: z.string(),
+        });
+
+        expect(() =>
+            defineEnvSchema({
+                product: "myapp",
+                schema,
+                envs: {
+                    dev: { schema },
+                },
+            } as never),
+        ).toThrow("either top-level schema/derived or envs");
+    });
+
+    it("throws when top-level derived is provided without schema", () => {
+        expect(() =>
+            defineEnvSchema({
+                product: "myapp",
+                derived: {
+                    POSTGRES_UID: "1000",
+                },
+            } as never),
+        ).toThrow("requires a top-level schema");
     });
 });

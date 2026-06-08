@@ -50,6 +50,7 @@ describe("cli", () => {
             dir = mkdtempSync(path.join(originalCwd, "tmp-cli-env-"));
             writeFixture(dir);
             delete process.env["AWS_PROFILE"];
+            delete process.env["NODE_ENV"];
             process.chdir(dir);
             vi.clearAllMocks();
         });
@@ -68,22 +69,25 @@ describe("cli", () => {
             expect(readDotenv(dir)).toContain("ENV_NAME=staging");
         });
 
-        it("falls back to NODE_ENV when no argument", async () => {
+        it("ignores NODE_ENV and falls back to dev when no argument", async () => {
             process.env["NODE_ENV"] = "staging";
             await Env.build();
-            expect(readDotenv(dir)).toContain("ENV_NAME=staging");
+            expect(readDotenv(dir)).toContain("ENV_NAME=dev");
+            expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('falling back to "dev"'));
         });
 
-        it("defaults to dev when no argument and no NODE_ENV", async () => {
+        it("defaults to dev with warning when no argument", async () => {
             delete process.env["NODE_ENV"];
             await Env.build();
             expect(readDotenv(dir)).toContain("ENV_NAME=dev");
+            expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('falling back to "dev"'));
         });
 
         it("ignores empty string argument", async () => {
             process.env["NODE_ENV"] = "staging";
             await Env.build("");
-            expect(readDotenv(dir)).toContain("ENV_NAME=staging");
+            expect(readDotenv(dir)).toContain("ENV_NAME=dev");
+            expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('falling back to "dev"'));
         });
     });
 
