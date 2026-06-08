@@ -1,8 +1,8 @@
-import type { ZodObject } from "zod";
+import type { ZodObject } from 'zod';
 
 export type EnvVar = readonly [key: string, value: string];
 
-export const SSM_PREFIX = "ssm:";
+export const SSM_PREFIX = 'ssm:';
 
 export type EnvDef = {
     schema: ZodObject;

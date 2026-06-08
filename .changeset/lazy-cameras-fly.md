@@ -1,5 +1,5 @@
 ---
-"@OpenCoverDeFi/build-dotenv": patch
+'@OpenCoverDeFi/build-dotenv': patch
 ---
 
 First version of build-dotenv

@@ -1,21 +1,21 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import path from "node:path";
-import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 
-import { Env } from "@/env.js";
-import { BuildDotenvError } from "@/errors.js";
+import { Env } from '@/env.js';
+import { BuildDotenvError } from '@/errors.js';
 
 const { loggerMock } = vi.hoisted(() => ({
     loggerMock: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-vi.mock("@/logger.js", () => ({
+vi.mock('@/logger.js', () => ({
     logger: loggerMock,
 }));
 
 const sendMock = vi.fn();
 
-vi.mock("@aws-sdk/client-ssm", () => ({
+vi.mock('@aws-sdk/client-ssm', () => ({
     SSMClient: class {
         public send = sendMock;
     },
@@ -50,30 +50,30 @@ const CONFIG = [
     `        quotes: { schema: z.object({ MSG: z.string() }) },`,
     `    },`,
     `};`,
-].join("\n");
+].join('\n');
 
-describe("Env.build", () => {
+describe('Env.build', () => {
     const originalCwd = process.cwd();
-    const originalAwsProfile = process.env["AWS_PROFILE"];
+    const originalAwsProfile = process.env['AWS_PROFILE'];
     let dir: string;
 
     beforeAll(() => {
-        dir = mkdtempSync(path.join(originalCwd, "tmp-env-test-"));
-        writeFileSync(path.join(dir, "env.config.mjs"), CONFIG);
+        dir = mkdtempSync(path.join(originalCwd, 'tmp-env-test-'));
+        writeFileSync(path.join(dir, 'env.config.mjs'), CONFIG);
         process.chdir(dir);
     });
 
     afterAll(() => {
         process.chdir(originalCwd);
 
-        if (originalAwsProfile === undefined) delete process.env["AWS_PROFILE"];
-        else process.env["AWS_PROFILE"] = originalAwsProfile;
+        if (originalAwsProfile === undefined) delete process.env['AWS_PROFILE'];
+        else process.env['AWS_PROFILE'] = originalAwsProfile;
 
         rmSync(dir, { recursive: true, force: true });
     });
 
     beforeEach(() => {
-        delete process.env["AWS_PROFILE"];
+        delete process.env['AWS_PROFILE'];
         vi.clearAllMocks();
     });
 
@@ -82,243 +82,296 @@ describe("Env.build", () => {
     }
 
     function dotenv(): string {
-        return readFileSync(path.join(dir, ".env"), "utf8");
+        return readFileSync(path.join(dir, '.env'), 'utf8');
     }
 
-    it("writes .env from example file with schema validation", async () => {
-        example("foobaz", "FOO=bar\nBAZ=qux\n");
+    it('writes .env from example file with schema validation', async () => {
+        example('foobaz', 'FOO=bar\nBAZ=qux\n');
 
-        await Env.build("foobaz");
+        await Env.build('foobaz');
 
-        expect(dotenv()).toContain("FOO=bar");
-        expect(dotenv()).toContain("BAZ=qux");
+        expect(dotenv()).toContain('FOO=bar');
+        expect(dotenv()).toContain('BAZ=qux');
     });
 
-    it("resolves SSM refs and writes .env", async () => {
-        example("ssmstr", "DATABASE_URL=ssm:db-url-dev\nPORT=3000\n");
+    it('resolves SSM refs and writes .env', async () => {
+        example('ssmstr', 'DATABASE_URL=ssm:db-url-dev\nPORT=3000\n');
         sendMock.mockResolvedValueOnce({
-            Parameters: [{ Name: "myapp-db-url-dev", Value: "postgres://localhost/db" }],
+            Parameters: [{ Name: 'myapp-db-url-dev', Value: 'postgres://localhost/db' }],
             InvalidParameters: [],
         });
 
-        await Env.build("ssmstr");
+        await Env.build('ssmstr');
 
-        expect(dotenv()).toContain("DATABASE_URL=postgres://localhost/db");
-        expect(dotenv()).toContain("PORT=3000");
+        expect(dotenv()).toContain('DATABASE_URL=postgres://localhost/db');
+        expect(dotenv()).toContain('PORT=3000');
     });
 
-    it("calls SSM with correct parameter names", async () => {
-        example("ssmkeys", "DATABASE_URL=ssm:db-url-dev\nAPI_KEY=ssm:api-key-dev\n");
+    it('calls SSM with correct parameter names', async () => {
+        example('ssmkeys', 'DATABASE_URL=ssm:db-url-dev\nAPI_KEY=ssm:api-key-dev\n');
         sendMock.mockResolvedValueOnce({
             Parameters: [
-                { Name: "myapp-db-url-dev", Value: "pg://host/db" },
-                { Name: "myapp-api-key-dev", Value: "secret" },
+                { Name: 'myapp-db-url-dev', Value: 'pg://host/db' },
+                { Name: 'myapp-api-key-dev', Value: 'secret' },
             ],
             InvalidParameters: [],
         });
 
-        await Env.build("ssmkeys");
+        await Env.build('ssmkeys');
 
         expect(sendMock).toHaveBeenCalledTimes(1);
-        expect(dotenv()).toContain("DATABASE_URL=pg://host/db");
-        expect(dotenv()).toContain("API_KEY=secret");
+        expect(dotenv()).toContain('DATABASE_URL=pg://host/db');
+        expect(dotenv()).toContain('API_KEY=secret');
     });
 
-    it("throws when env is not in config", async () => {
-        example("prod", "FOO=bar\n");
+    it('throws when env is not in config', async () => {
+        example('prod', 'FOO=bar\n');
 
-        await expect(Env.build("prod")).rejects.toThrow('Environment "prod" not found in config');
+        await expect(Env.build('prod')).rejects.toThrow('Environment "prod" not found in config');
     });
 
-    it("does not fall back to .env.example for named envs", async () => {
-        writeFileSync(path.join(dir, ".env.example"), "FOO=bar\n");
+    it('does not fall back to .env.example for named envs', async () => {
+        writeFileSync(path.join(dir, '.env.example'), 'FOO=bar\n');
 
-        await expect(Env.build("foo")).rejects.toThrow("Example file not found: .env.foo.example");
+        await expect(Env.build('foo')).rejects.toThrow('Example file not found: .env.foo.example');
     });
 
-    it("throws BuildDotenvError when config has no default export", async () => {
-        const badDir = mkdtempSync(path.join(originalCwd, "tmp-env-bad-config-"));
-        writeFileSync(path.join(badDir, "env.config.mjs"), `export const config = {};`);
-        writeFileSync(path.join(badDir, ".env.dev.example"), "FOO=bar\n");
+    it('throws BuildDotenvError when config has no default export', async () => {
+        const badDir = mkdtempSync(path.join(originalCwd, 'tmp-env-bad-config-'));
+        writeFileSync(path.join(badDir, 'env.config.mjs'), `export const config = {};`);
+        writeFileSync(path.join(badDir, '.env.dev.example'), 'FOO=bar\n');
 
         try {
             process.chdir(badDir);
-            await expect(Env.build("dev")).rejects.toBeInstanceOf(BuildDotenvError);
-            await expect(Env.build("dev")).rejects.toThrow("Config file must have a default export");
+            await expect(Env.build('dev')).rejects.toBeInstanceOf(BuildDotenvError);
+            await expect(Env.build('dev')).rejects.toThrow('Config file must have a default export');
         } finally {
             process.chdir(dir);
             rmSync(badDir, { recursive: true, force: true });
         }
     });
 
-    it("throws when schema keys missing in file", async () => {
-        example("missing", "FOO=bar\n");
+    it('throws when schema keys missing in file', async () => {
+        example('missing', 'FOO=bar\n');
 
-        await expect(Env.build("missing")).rejects.toThrow("Keys missing in .env.missing.example: BAR");
+        await expect(Env.build('missing')).rejects.toThrow('Keys missing in .env.missing.example: BAR');
     });
 
-    it("merges user-supplied values into .env", async () => {
-        example("derived", "FOO=bar\n");
+    it('merges user-supplied values into .env', async () => {
+        example('derived', 'FOO=bar\n');
 
-        await Env.build("derived");
+        await Env.build('derived');
 
-        expect(dotenv()).toContain("FOO=bar");
-        expect(dotenv()).toContain("POSTGRES_UID=1000");
+        expect(dotenv()).toContain('FOO=bar');
+        expect(dotenv()).toContain('POSTGRES_UID=1000');
     });
 
-    it("allows missing optional schema keys", async () => {
-        example("optional", "FOO=bar\n");
+    it('allows missing optional schema keys', async () => {
+        example('optional', 'FOO=bar\n');
 
-        await expect(Env.build("optional")).resolves.toBeUndefined();
+        await expect(Env.build('optional')).resolves.toBeUndefined();
     });
 
-    it("allows missing defaulted schema keys", async () => {
-        example("defaulted", "FOO=bar\n");
+    it('allows missing defaulted schema keys', async () => {
+        example('defaulted', 'FOO=bar\n');
 
-        await expect(Env.build("defaulted")).resolves.toBeUndefined();
+        await expect(Env.build('defaulted')).resolves.toBeUndefined();
     });
 
-    it("throws on Zod validation failure", async () => {
-        example("coerce", "PORT=not-a-number\n");
+    it('throws on Zod validation failure', async () => {
+        example('coerce', 'PORT=not-a-number\n');
 
-        await expect(Env.build("coerce")).rejects.toThrow("Validation failed");
+        await expect(Env.build('coerce')).rejects.toThrow('Validation failed');
     });
 
-    it("does not call SSM when no ssm: prefixes", async () => {
-        example("foo", "FOO=bar\n");
+    it('does not call SSM when no ssm: prefixes', async () => {
+        example('foo', 'FOO=bar\n');
 
-        await Env.build("foo");
+        await Env.build('foo');
 
         expect(sendMock).not.toHaveBeenCalled();
     });
 
-    it("preserves shell variable references in values", async () => {
+    it('preserves shell variable references in values', async () => {
         example(
-            "shell",
+            'shell',
             [
-                "POSTGRES_HOST=localhost",
-                "POSTGRES_DB=mydb",
-                "POSTGRES_USER=user",
-                "POSTGRES_PWD=pass",
-                "POSTGRES_URL=postgres://${POSTGRES_USER}:${POSTGRES_PWD}@${POSTGRES_HOST}/${POSTGRES_DB}",
-            ].join("\n"),
+                'POSTGRES_HOST=localhost',
+                'POSTGRES_DB=mydb',
+                'POSTGRES_USER=user',
+                'POSTGRES_PWD=pass',
+                'POSTGRES_URL=postgres://${POSTGRES_USER}:${POSTGRES_PWD}@${POSTGRES_HOST}/${POSTGRES_DB}',
+            ].join('\n')
         );
 
-        await Env.build("shell");
+        await Env.build('shell');
 
         expect(dotenv()).toContain(
-            "POSTGRES_URL=postgres://${POSTGRES_USER}:${POSTGRES_PWD}@${POSTGRES_HOST}/${POSTGRES_DB}",
+            'POSTGRES_URL=postgres://${POSTGRES_USER}:${POSTGRES_PWD}@${POSTGRES_HOST}/${POSTGRES_DB}'
         );
     });
 
-    it("sorts output alphabetically", async () => {
-        example("sort", "ZEBRA=z\nALPHA=a\nMIDDLE=m\n");
+    it('sorts output alphabetically', async () => {
+        example('sort', 'ZEBRA=z\nALPHA=a\nMIDDLE=m\n');
 
-        await Env.build("sort");
+        await Env.build('sort');
 
         const keys = dotenv()
-            .split("\n")
-            .filter((l) => l.includes("="))
-            .map((l) => l.split("=")[0]);
-        expect(keys).toEqual(["ALPHA", "MIDDLE", "PRODUCT", "ZEBRA"]);
+            .split('\n')
+            .filter((l) => l.includes('='))
+            .map((l) => l.split('=')[0]);
+        expect(keys).toEqual(['ALPHA', 'MIDDLE', 'PRODUCT', 'ZEBRA']);
     });
 
-    it("writes empty file for no envs", async () => {
-        example("empty", "");
+    it('writes empty file for no envs', async () => {
+        example('empty', '');
 
-        await Env.build("empty");
+        await Env.build('empty');
 
-        expect(dotenv()).toBe("PRODUCT=myapp\n");
+        expect(dotenv()).toBe('PRODUCT=myapp\n');
     });
 
-    it("includes PRODUCT from config in output", async () => {
-        example("foo", "FOO=bar\n");
+    it('includes PRODUCT from config in output', async () => {
+        example('foo', 'FOO=bar\n');
 
-        await Env.build("foo");
+        await Env.build('foo');
 
-        expect(dotenv()).toContain("PRODUCT=myapp");
+        expect(dotenv()).toContain('PRODUCT=myapp');
     });
 
-    it("warns when derived value overrides file key", async () => {
-        example("derivedoverride", "FOO=original\n");
+    it('warns when derived value overrides file key', async () => {
+        example('derivedoverride', 'FOO=original\n');
 
-        await Env.build("derivedoverride");
+        await Env.build('derivedoverride');
 
         expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('overrides key "FOO"'));
-        expect(dotenv()).toContain("FOO=overridden");
+        expect(dotenv()).toContain('FOO=overridden');
     });
 
-    it("warns when PRODUCT key exists in example file", async () => {
-        example("productclash", "PRODUCT=old\n");
+    it('warns when PRODUCT key exists in example file', async () => {
+        example('productclash', 'PRODUCT=old\n');
 
-        await Env.build("productclash");
+        await Env.build('productclash');
 
         expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('overrides key "PRODUCT"'));
-        expect(dotenv()).toContain("PRODUCT=myapp");
+        expect(dotenv()).toContain('PRODUCT=myapp');
     });
 
-    it("writes .env with restricted permissions (0o600)", async () => {
-        example("foo", "FOO=bar\n");
+    it('writes .env with restricted permissions (0o600)', async () => {
+        example('foo', 'FOO=bar\n');
 
-        await Env.build("foo");
+        await Env.build('foo');
 
-        const mode = statSync(path.join(dir, ".env")).mode & 0o777;
+        const mode = statSync(path.join(dir, '.env')).mode & 0o777;
         expect(mode).toBe(0o600);
     });
 
-    it("tightens permissions on an existing .env file", async () => {
-        example("foo", "FOO=bar\n");
-        const envPath = path.join(dir, ".env");
-        writeFileSync(envPath, "FOO=old\n", { mode: 0o644 });
+    it('tightens permissions on an existing .env file', async () => {
+        example('foo', 'FOO=bar\n');
+        const envPath = path.join(dir, '.env');
+        writeFileSync(envPath, 'FOO=old\n', { mode: 0o644 });
         chmodSync(envPath, 0o644);
 
-        await Env.build("foo");
+        await Env.build('foo');
 
         const mode = statSync(envPath).mode & 0o777;
         expect(mode).toBe(0o600);
     });
 
-    it("handles values with equals signs", async () => {
-        example("equals", "CONNECTION=host=localhost;port=5432\n");
+    it('handles values with equals signs', async () => {
+        example('equals', 'CONNECTION=host=localhost;port=5432\n');
 
-        await Env.build("equals");
+        await Env.build('equals');
 
-        expect(dotenv()).toContain("CONNECTION=host=localhost;port=5432");
+        expect(dotenv()).toContain('CONNECTION=host=localhost;port=5432');
     });
 
-    it("handles values with quotes", async () => {
-        example("quotes", 'MSG="hello world"\n');
+    it('handles values with quotes', async () => {
+        example('quotes', 'MSG="hello world"\n');
 
-        await Env.build("quotes");
+        await Env.build('quotes');
 
-        expect(dotenv()).toContain("MSG=");
+        expect(dotenv()).toContain('MSG=hello world');
+    });
+
+    it('strips single quotes literally', async () => {
+        example('quotes', "MSG='hello world'\n");
+
+        await Env.build('quotes');
+
+        expect(dotenv()).toContain('MSG=hello world');
+    });
+
+    it('strips inline comments from unquoted values', async () => {
+        example('foo', 'FOO=bar # trailing comment\n');
+
+        await Env.build('foo');
+
+        expect(dotenv()).toContain('FOO=bar\n');
+        expect(dotenv()).not.toContain('comment');
+    });
+
+    it('keeps a comment inside quotes', async () => {
+        example('quotes', 'MSG="bar # not a comment"\n');
+
+        await Env.build('quotes');
+
+        expect(dotenv()).toContain('MSG="bar # not a comment"');
+    });
+
+    it('decodes escape sequences in double-quoted values and re-encodes them', async () => {
+        example('quotes', 'MSG="line1\\nline2"\n');
+
+        await Env.build('quotes');
+
+        expect(dotenv()).toContain(String.raw`MSG="line1\nline2"`);
+    });
+
+    it('preserves surrounding whitespace via quoting', async () => {
+        example('quotes', 'MSG="  spaced  "\n');
+
+        await Env.build('quotes');
+
+        expect(dotenv()).toContain('MSG="  spaced  "');
+    });
+
+    it('throws when an env line has an empty key', async () => {
+        example('foo', '=bar\n');
+
+        await expect(Env.build('foo')).rejects.toThrow('Invalid env key in .env.foo.example:1');
+    });
+
+    it('throws when an env line is missing a separator', async () => {
+        example('foo', 'FOO\n');
+
+        await expect(Env.build('foo')).rejects.toThrow('Invalid env line in .env.foo.example:1');
     });
 });
 
-describe("Env.build single-env config", () => {
+describe('Env.build single-env config', () => {
     const originalCwd = process.cwd();
-    const originalAwsProfile = process.env["AWS_PROFILE"];
+    const originalAwsProfile = process.env['AWS_PROFILE'];
     let dir: string;
 
     beforeEach(() => {
-        dir = mkdtempSync(path.join(originalCwd, "tmp-single-env-test-"));
+        dir = mkdtempSync(path.join(originalCwd, 'tmp-single-env-test-'));
         process.chdir(dir);
-        delete process.env["AWS_PROFILE"];
+        delete process.env['AWS_PROFILE'];
         vi.clearAllMocks();
     });
 
     afterEach(() => {
         process.chdir(originalCwd);
 
-        if (originalAwsProfile === undefined) delete process.env["AWS_PROFILE"];
-        else process.env["AWS_PROFILE"] = originalAwsProfile;
+        if (originalAwsProfile === undefined) delete process.env['AWS_PROFILE'];
+        else process.env['AWS_PROFILE'] = originalAwsProfile;
 
         rmSync(dir, { recursive: true, force: true });
     });
 
-    function writeSingleConfig(extra = ""): void {
+    function writeSingleConfig(extra = ''): void {
         writeFileSync(
-            path.join(dir, "env.config.mjs"),
+            path.join(dir, 'env.config.mjs'),
             [
                 `import { z } from "zod";`,
                 `export default {`,
@@ -328,54 +381,54 @@ describe("Env.build single-env config", () => {
                 `};`,
             ]
                 .filter(Boolean)
-                .join("\n"),
+                .join('\n')
         );
     }
 
     function dotenv(): string {
-        return readFileSync(path.join(dir, ".env"), "utf8");
+        return readFileSync(path.join(dir, '.env'), 'utf8');
     }
 
-    it("writes .env from .env.example", async () => {
+    it('writes .env from .env.example', async () => {
         writeSingleConfig();
-        writeFileSync(path.join(dir, ".env.example"), "FOO=bar\n");
+        writeFileSync(path.join(dir, '.env.example'), 'FOO=bar\n');
 
         await Env.build();
 
-        expect(dotenv()).toContain("FOO=bar");
-        expect(dotenv()).toContain("PRODUCT=myapp");
+        expect(dotenv()).toContain('FOO=bar');
+        expect(dotenv()).toContain('PRODUCT=myapp');
     });
 
-    it("merges top-level derived values", async () => {
+    it('merges top-level derived values', async () => {
         writeSingleConfig(`    derived: { POSTGRES_UID: "1000" },`);
-        writeFileSync(path.join(dir, ".env.example"), "FOO=bar\n");
+        writeFileSync(path.join(dir, '.env.example'), 'FOO=bar\n');
 
         await Env.build();
 
-        expect(dotenv()).toContain("POSTGRES_UID=1000");
+        expect(dotenv()).toContain('POSTGRES_UID=1000');
     });
 
-    it("resolves SSM refs with product prefix", async () => {
+    it('resolves SSM refs with product prefix', async () => {
         writeSingleConfig();
-        writeFileSync(path.join(dir, ".env.example"), "FOO=ssm:foo\n");
+        writeFileSync(path.join(dir, '.env.example'), 'FOO=ssm:foo\n');
         sendMock.mockResolvedValueOnce({
-            Parameters: [{ Name: "myapp-foo", Value: "secret" }],
+            Parameters: [{ Name: 'myapp-foo', Value: 'secret' }],
             InvalidParameters: [],
         });
 
         await Env.build();
 
         expect(sendMock).toHaveBeenCalledTimes(1);
-        expect(dotenv()).toContain("FOO=secret");
+        expect(dotenv()).toContain('FOO=secret');
     });
 
-    it("warns and ignores env arguments", async () => {
+    it('warns and ignores env arguments', async () => {
         writeSingleConfig();
-        writeFileSync(path.join(dir, ".env.example"), "FOO=bar\n");
+        writeFileSync(path.join(dir, '.env.example'), 'FOO=bar\n');
 
-        await Env.build("prod");
+        await Env.build('prod');
 
-        expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining("does not define named environments"));
-        expect(dotenv()).toContain("FOO=bar");
+        expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('does not define named environments'));
+        expect(dotenv()).toContain('FOO=bar');
     });
 });

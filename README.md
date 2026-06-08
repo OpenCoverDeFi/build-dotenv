@@ -41,11 +41,11 @@ The CLI reads `env.config.mjs`, loads one example file, resolves `ssm:` values f
 For a package with one env shape, create `env.config.mjs` in your project root:
 
 ```js
-import { defineEnvSchema } from "@OpenCoverDeFi/build-dotenv";
-import { z } from "zod";
+import { defineEnvSchema } from '@OpenCoverDeFi/build-dotenv';
+import { z } from 'zod';
 
 export default defineEnvSchema({
-  product: "myapp",
+  product: 'myapp',
   schema: z.object({
     DATABASE_URL: z.string().url(),
     API_KEY: z.string(),
@@ -57,12 +57,12 @@ export default defineEnvSchema({
 For a package with named envs, use `envs`:
 
 ```js
-import { execSync } from "node:child_process";
-import { defineEnvSchema } from "@OpenCoverDeFi/build-dotenv";
-import { z } from "zod";
+import { execSync } from 'node:child_process';
+import { defineEnvSchema } from '@OpenCoverDeFi/build-dotenv';
+import { z } from 'zod';
 
 export default defineEnvSchema({
-  product: "myapp",
+  product: 'myapp',
   envs: {
     dev: {
       schema: z.object({
@@ -73,8 +73,8 @@ export default defineEnvSchema({
         POSTGRES_GID: z.string(),
       }),
       derived: {
-        POSTGRES_UID: execSync("id -u").toString().trim(),
-        POSTGRES_GID: execSync("id -g").toString().trim(),
+        POSTGRES_UID: execSync('id -u').toString().trim(),
+        POSTGRES_GID: execSync('id -g').toString().trim(),
       },
     },
   },
@@ -212,6 +212,10 @@ This will prompt you to:
 2. Provide a summary of the changes
 
 The changeset file will be created in the `.changeset/` directory and should be committed with your PR.
+
+### GitHub Packages auth
+
+The repository `.npmrc` sets the publishing token for GitHub Packages. Without it, local publishes fail if GitHub Packages authentication is not already configured.
 
 ### Alpha releases
 

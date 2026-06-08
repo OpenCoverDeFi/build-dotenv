@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
-import { Env } from "./env.js";
-import { logger } from "./logger.js";
+import { Env } from './env.js';
+import { logger } from './logger.js';
 
 try {
     await Env.build(process.argv[2]);
