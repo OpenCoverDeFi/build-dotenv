@@ -12,37 +12,44 @@ import { SSM_PREFIX, type EnvConfig, type EnvVar, type ResolvedConfig } from './
 type EnvRecord = Readonly<Record<string, string>>;
 
 function parseEnv(contents: string, fileName: string): Record<string, string> {
-    return Object.fromEntries(
-        contents
-            .split(/\r?\n/)
-            .map((line, index) => ({ line: line.trim(), lineNumber: index + 1 }))
-            .filter(({ line }) => line && !line.startsWith('#'))
-            .map(({ line, lineNumber }) => {
-                const separator = line.indexOf('=');
+    return contents
+        .split(/\r?\n/)
+        .map((line, index) => ({ line: line.trim(), lineNumber: index + 1 }))
+        .filter(({ line }) => line && !line.startsWith('#'))
+        .reduce<Record<string, string>>((record, { line, lineNumber }) => {
+            const separator = line.indexOf('=');
 
-                if (separator === -1) {
-                    throw new BuildDotenvError(`Invalid env line in ${fileName}:${String(lineNumber)}`);
-                }
+            if (separator === -1) {
+                throw new BuildDotenvError(`Invalid env line in ${fileName}:${String(lineNumber)}`);
+            }
 
-                const key = line.slice(0, separator).trim();
+            const key = line.slice(0, separator).trim();
 
-                if (!key) {
-                    throw new BuildDotenvError(`Invalid env key in ${fileName}:${String(lineNumber)}`);
-                }
+            if (!key) {
+                throw new BuildDotenvError(`Invalid env key in ${fileName}:${String(lineNumber)}`);
+            }
 
-                const rawValue = line.slice(separator + 1).trim();
-                const doubleQuoted = /^"((?:\\.|[^"\\])*)"/.exec(rawValue);
-                const singleQuoted = /^'([^']*)'/.exec(rawValue);
-                const value = doubleQuoted
-                    ? (doubleQuoted[1] ?? '').replaceAll(
-                          /\\([nrt"\\])/g,
-                          (_, char: string) => ({ n: '\n', r: '\r', t: '\t', '"': '"', '\\': '\\' })[char] ?? char
-                      )
-                    : (singleQuoted?.[1] ?? rawValue.replace(/\s+#.*$/, '').trim());
+            if (key in record) {
+                throw new BuildDotenvError(`Duplicate env key "${key}" in ${fileName}:${String(lineNumber)}`);
+            }
 
-                return [key, value];
-            })
-    );
+            const rawValue = line.slice(separator + 1).trim();
+            const doubleQuoted = /^"((?:\\.|[^"\\])*)"(?:\s+#.*)?$/.exec(rawValue);
+            const singleQuoted = /^'([^']*)'(?:\s+#.*)?$/.exec(rawValue);
+
+            if ((rawValue.startsWith('"') || rawValue.startsWith("'")) && !doubleQuoted && !singleQuoted) {
+                throw new BuildDotenvError(`Invalid quoted env value in ${fileName}:${String(lineNumber)}`);
+            }
+
+            const value = doubleQuoted
+                ? (doubleQuoted[1] ?? '').replaceAll(
+                      /\\([nrt"\\])/g,
+                      (_, char: string) => ({ n: '\n', r: '\r', t: '\t', '"': '"', '\\': '\\' })[char] ?? char
+                  )
+                : (singleQuoted?.[1] ?? rawValue.replace(/\s+#.*$/, '').trim());
+
+            return { ...record, [key]: value };
+        }, {});
 }
 
 function stringifyEnv(record: Record<string, string>): string {
