@@ -1,5 +1,0 @@
-{
-  "permissions": {
-    "allow": ["Bash(git:*)", "WebSearch", "WebFetch(domain:knip.dev)"]
-  }
-}
