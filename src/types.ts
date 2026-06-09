@@ -1,28 +1,38 @@
 import type { ZodObject } from 'zod';
 
-export type EnvVar = readonly [key: string, value: string];
+export type EnvKey = string;
+
+export type EnvValue = string;
+
+export type EnvVar = readonly [key: EnvKey, value: EnvValue];
+
+export type SchemaEnv = string;
+
+export type SchemaFilePath = '.env.schema' | `.env.${SchemaEnv}.schema`;
 
 export const SSM_PREFIX = 'ssm:';
 
-export type EnvDef = {
+export type Schema = {
     schema: ZodObject;
-    derived?: Record<string, string>;
+    derived?: Record<EnvKey, EnvValue>;
 };
 
-type SingleEnvConfig = {
+export type SchemaConfig = { product: string } & (
+    | (Schema & { envs?: never })
+    | { envs: Record<SchemaEnv, Schema>; schema?: never; derived?: never }
+);
+
+export type ParsedSchemaConfig = Readonly<{
     product: string;
+    schemaFilePath: SchemaFilePath;
     schema: ZodObject;
-    derived?: Record<string, string>;
-    envs?: never;
-};
+    derived: Readonly<Record<EnvKey, EnvValue>>;
+}>;
 
-type MultiEnvConfig = {
-    product: string;
-    envs: Record<string, EnvDef>;
-    schema?: never;
-    derived?: never;
-};
+export type EnvRecord = Readonly<Record<EnvKey, EnvValue>>;
 
-export type EnvConfig = SingleEnvConfig | MultiEnvConfig;
-
-export type ResolvedConfig = Readonly<EnvConfig>;
+export type SchemaVariables = Readonly<{
+    fileEnvs: readonly EnvVar[];
+    ssmRefs: readonly EnvVar[];
+    schemaKeys: readonly EnvKey[];
+}>;

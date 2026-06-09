@@ -1,11 +1,23 @@
 #!/usr/bin/env node
 
-import { Env } from './env.js';
+import { Command } from 'commander';
+
+import { buildDotEnv } from './env.js';
 import { logger } from './logger.js';
 
-try {
-    await Env.build(process.argv[2]);
-} catch (error: unknown) {
-    logger.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
-}
+const program = new Command();
+
+program
+    .name('build-dotenv')
+    .description('Build a validated .env file from .env schema files and AWS SSM values')
+    .argument('[env]', 'environment name, e.g. dev or staging')
+    .action(async (env?: string) => {
+        try {
+            await buildDotEnv(env);
+        } catch (error: unknown) {
+            logger.error(error);
+            process.exitCode = 1;
+        }
+    });
+
+await program.parseAsync();

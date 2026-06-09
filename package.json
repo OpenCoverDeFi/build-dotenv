@@ -3,7 +3,7 @@
   "version": "0.0.1-alpha.5",
   "type": "module",
   "private": false,
-  "description": "Zod-validated env builder — resolves .env example files with AWS SSM parameters and writes .env files.",
+  "description": "Zod-validated env builder — resolves .env schema files with AWS SSM parameters and writes .env files.",
   "author": {
     "name": "OpenCover",
     "email": "team@opencover.com",
@@ -40,6 +40,7 @@
   ],
   "dependencies": {
     "@aws-sdk/client-ssm": "^3.1053.0",
+    "commander": "^14.0.3",
     "dotenv": "^17.4.2",
     "winston": "^3.19.0"
   },

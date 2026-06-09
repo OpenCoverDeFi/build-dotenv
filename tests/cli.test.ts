@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { Env } from '@/env.js';
+import { buildDotEnv } from '@/env.js';
 
 const { loggerMock } = vi.hoisted(() => ({
     loggerMock: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -30,8 +30,8 @@ function writeFixture(dir: string): void {
             `};`,
         ].join('\n')
     );
-    writeFileSync(path.join(dir, '.env.dev.example'), 'ENV_NAME=dev\n');
-    writeFileSync(path.join(dir, '.env.staging.example'), 'ENV_NAME=staging\n');
+    writeFileSync(path.join(dir, '.env.dev.schema'), 'ENV_NAME=dev\n');
+    writeFileSync(path.join(dir, '.env.staging.schema'), 'ENV_NAME=staging\n');
 }
 
 function readDotenv(dir: string): string {
@@ -40,7 +40,7 @@ function readDotenv(dir: string): string {
 
 describe('cli', () => {
     // Env resolution and AWS_PROFILE checks are private to the Env class; their behavior
-    // is exercised here through the Env.build entry point against on-disk fixtures.
+    // is exercised here through the buildDotEnv entry point against on-disk fixtures.
     describe('env resolution', () => {
         const originalCwd = process.cwd();
         const originalNodeEnv = process.env['NODE_ENV'];
@@ -65,29 +65,28 @@ describe('cli', () => {
         });
 
         it('uses CLI argument as env', async () => {
-            await Env.build('staging');
+            await buildDotEnv('staging');
             expect(readDotenv(dir)).toContain('ENV_NAME=staging');
         });
 
         it('ignores NODE_ENV and falls back to dev when no argument', async () => {
             process.env['NODE_ENV'] = 'staging';
-            await Env.build();
+            await buildDotEnv();
             expect(readDotenv(dir)).toContain('ENV_NAME=dev');
             expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('falling back to "dev"'));
         });
 
         it('defaults to dev with warning when no argument', async () => {
             delete process.env['NODE_ENV'];
-            await Env.build();
+            await buildDotEnv();
             expect(readDotenv(dir)).toContain('ENV_NAME=dev');
             expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('falling back to "dev"'));
         });
 
-        it('ignores empty string argument', async () => {
+        it('treats empty string argument as an invalid env', async () => {
             process.env['NODE_ENV'] = 'staging';
-            await Env.build('');
-            expect(readDotenv(dir)).toContain('ENV_NAME=dev');
-            expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('falling back to "dev"'));
+            await expect(buildDotEnv('')).rejects.toThrow('Environment "" not found in config');
+            expect(loggerMock.warn).not.toHaveBeenCalled();
         });
     });
 
@@ -145,7 +144,7 @@ describe('cli', () => {
         it('warns when AWS_PROFILE does not start with product', async () => {
             process.env['AWS_PROFILE'] = 'otherapp-dev';
 
-            await Env.build('dev');
+            await buildDotEnv('dev');
 
             expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('does not match product "myapp"'));
         });
@@ -153,14 +152,14 @@ describe('cli', () => {
         it('passes when AWS_PROFILE matches product and env', async () => {
             process.env['AWS_PROFILE'] = 'myapp-dev';
 
-            await expect(Env.build('dev')).resolves.toBeUndefined();
+            await expect(buildDotEnv('dev')).resolves.toBeUndefined();
             expect(loggerMock.warn).not.toHaveBeenCalled();
         });
 
         it('warns when AWS_PROFILE env suffix does not match', async () => {
             process.env['AWS_PROFILE'] = 'myapp-staging';
 
-            await Env.build('dev');
+            await buildDotEnv('dev');
 
             expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('does not match environment "dev"'));
         });
@@ -168,7 +167,7 @@ describe('cli', () => {
         it('skips validation when AWS_PROFILE is not set', async () => {
             delete process.env['AWS_PROFILE'];
 
-            await Env.build('dev');
+            await buildDotEnv('dev');
 
             expect(loggerMock.warn).not.toHaveBeenCalled();
         });
@@ -176,7 +175,7 @@ describe('cli', () => {
         it('handles profile with matching product but no env suffix', async () => {
             process.env['AWS_PROFILE'] = 'myapp-';
 
-            await Env.build('dev');
+            await buildDotEnv('dev');
 
             expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('does not match environment "dev"'));
         });

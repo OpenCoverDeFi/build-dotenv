@@ -1,39 +1,36 @@
 import { describe, it, expect } from 'vitest';
 import { z } from 'zod';
 
-import { defineEnvSchema } from '@/env.js';
+import { defineSchemaConfig } from '@/env.js';
 
-describe('defineEnvSchema', () => {
-    it('returns resolved config for valid input', () => {
-        const config = defineEnvSchema({
+describe('parseSchemaConfig', () => {
+    it('returns parsed config for valid multi-env input', () => {
+        const schema = z.object({
+            DATABASE_URL: z.string(),
+            PORT: z.coerce.number(),
+        });
+
+        const config = defineSchemaConfig({
             product: 'myapp',
             envs: {
                 dev: {
-                    schema: z.object({
-                        DATABASE_URL: z.string(),
-                        PORT: z.coerce.number(),
-                    }),
+                    schema,
                 },
             },
         });
 
         expect(config.product).toBe('myapp');
-
-        const envs = config.envs;
-
-        if (!envs) {
-            throw new Error('Expected multi-env config');
-        }
-
-        expect(envs['dev']?.schema).toBeDefined();
+        expect(config.schemaFilePath).toBe('.env.dev.schema');
+        expect(config.schema).toBe(schema);
+        expect(config.derived).toEqual({});
     });
 
-    it('returns resolved config for single-env input', () => {
+    it('returns parsed config for single-env input', () => {
         const schema = z.object({
             DATABASE_URL: z.string(),
         });
 
-        const config = defineEnvSchema({
+        const config = defineSchemaConfig({
             product: 'myapp',
             schema,
             derived: {
@@ -42,18 +39,14 @@ describe('defineEnvSchema', () => {
         });
 
         expect(config.product).toBe('myapp');
-
-        if ('envs' in config) {
-            throw new Error('Expected single-env config');
-        }
-
+        expect(config.schemaFilePath).toBe('.env.schema');
         expect(config.schema).toBe(schema);
         expect(config.derived).toEqual({ POSTGRES_UID: '1000' });
     });
 
     it('throws on invalid product name', () => {
         expect(() =>
-            defineEnvSchema({
+            defineSchemaConfig({
                 product: 'My App',
                 envs: {},
             })
@@ -62,34 +55,35 @@ describe('defineEnvSchema', () => {
 
     it('throws on product name with hyphens', () => {
         expect(() =>
-            defineEnvSchema({
+            defineSchemaConfig({
                 product: 'my-app',
                 envs: {},
             })
         ).toThrow('Invalid product name');
     });
 
-    it('handles multiple environments', () => {
+    it('selects a named environment', () => {
         const schema = z.object({
             DATABASE_URL: z.string(),
             PORT: z.coerce.number(),
         });
-
-        const config = defineEnvSchema({
-            product: 'myapp',
-            envs: {
-                dev: { schema },
-                prod: { schema },
-            },
+        const prodSchema = z.object({
+            DATABASE_URL: z.string(),
         });
 
-        const envs = config.envs;
+        const config = defineSchemaConfig(
+            {
+                product: 'myapp',
+                envs: {
+                    dev: { schema },
+                    prod: { schema: prodSchema },
+                },
+            },
+            'prod'
+        );
 
-        if (!envs) {
-            throw new Error('Expected multi-env config');
-        }
-
-        expect(Object.keys(envs)).toEqual(['dev', 'prod']);
+        expect(config.schemaFilePath).toBe('.env.prod.schema');
+        expect(config.schema).toBe(prodSchema);
     });
 
     it('throws when top-level schema and envs are both provided', () => {
@@ -98,7 +92,7 @@ describe('defineEnvSchema', () => {
         });
 
         expect(() =>
-            defineEnvSchema({
+            defineSchemaConfig({
                 product: 'myapp',
                 schema,
                 envs: {
@@ -110,7 +104,7 @@ describe('defineEnvSchema', () => {
 
     it('throws when top-level derived is provided without schema', () => {
         expect(() =>
-            defineEnvSchema({
+            defineSchemaConfig({
                 product: 'myapp',
                 derived: {
                     POSTGRES_UID: '1000',

@@ -1,6 +1,6 @@
 import { createLogger, format, transports } from 'winston';
 
-export const logger = createLogger({
+const winstonLogger = createLogger({
     level: 'info',
     format: format.combine(
         format.colorize(),
@@ -8,3 +8,19 @@ export const logger = createLogger({
     ),
     transports: [new transports.Console()],
 });
+
+function formatError(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+}
+
+export const logger = {
+    info: (message: string): void => {
+        winstonLogger.info(message);
+    },
+    warn: (message: string): void => {
+        winstonLogger.warn(message);
+    },
+    error: (error: unknown): void => {
+        winstonLogger.error(formatError(error));
+    },
+};
