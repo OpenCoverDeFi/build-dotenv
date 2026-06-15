@@ -1,9 +1,12 @@
 import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 
 import { buildDotEnv } from '@/env.js';
 import { BuildDotenvError } from '@/errors.js';
+
+const configEntry = path.join(process.cwd(), 'src/config.ts');
 
 const { loggerMock } = vi.hoisted(() => ({
     loggerMock: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -25,11 +28,12 @@ vi.mock('@aws-sdk/client-ssm', () => ({
 }));
 
 // One shared config fixture (real zod) covering every scenario. Each test writes its
-// own `.env.<env>.schema` and builds the matching env. Fixtures live under the repo so
+// own `.env.<env>.example` and builds the matching env. Fixtures live under the repo so
 // the bare `zod` import resolves from the project's node_modules.
 const CONFIG = [
     `import { z } from "zod";`,
-    `export default {`,
+    `import { defineSchemaConfig } from ${JSON.stringify(pathToFileURL(configEntry).href)};`,
+    `export default defineSchemaConfig({`,
     `    product: "myapp",`,
     `    envs: {`,
     `        foobaz: { schema: z.object({ FOO: z.string(), BAZ: z.string() }) },`,
@@ -49,8 +53,33 @@ const CONFIG = [
     `        equals: { schema: z.object({ CONNECTION: z.string() }) },`,
     `        quotes: { schema: z.object({ MSG: z.string() }) },`,
     `    },`,
-    `};`,
+    `});`,
 ].join('\n');
+
+const DEFAULT_TEMPLATES: Record<string, string> = {
+    coerce: 'PORT=3000\n',
+    defaulted: 'FOO=bar\n',
+    derived: 'FOO=bar\n',
+    derivedoverride: 'FOO=original\n',
+    empty: '',
+    equals: 'CONNECTION=host=localhost;port=5432\n',
+    foo: 'FOO=bar\n',
+    foobaz: 'FOO=bar\nBAZ=qux\n',
+    missing: 'FOO=bar\nBAR=baz\n',
+    optional: 'FOO=bar\n',
+    productclash: 'PRODUCT=old\n',
+    quotes: 'MSG=hello world\n',
+    shell: [
+        'POSTGRES_HOST=localhost',
+        'POSTGRES_DB=mydb',
+        'POSTGRES_USER=user',
+        'POSTGRES_PWD=pass',
+        'POSTGRES_URL=postgres://${POSTGRES_USER}:${POSTGRES_PWD}@${POSTGRES_HOST}/${POSTGRES_DB}',
+    ].join('\n'),
+    sort: 'ZEBRA=z\nALPHA=a\nMIDDLE=m\n',
+    ssmkeys: 'DATABASE_URL=pg://host/db\nAPI_KEY=plain\n',
+    ssmstr: 'DATABASE_URL=postgres://localhost/db\nPORT=3000\n',
+};
 
 describe('buildDotEnv', () => {
     const originalCwd = process.cwd();
@@ -59,6 +88,9 @@ describe('buildDotEnv', () => {
 
     beforeAll(() => {
         dir = mkdtempSync(path.join(originalCwd, 'tmp-env-test-'));
+        for (const [env, contents] of Object.entries(DEFAULT_TEMPLATES)) {
+            writeFileSync(path.join(dir, `.env.${env}.example`), contents);
+        }
         writeFileSync(path.join(dir, 'env.config.mjs'), CONFIG);
         process.chdir(dir);
     });
@@ -78,14 +110,14 @@ describe('buildDotEnv', () => {
     });
 
     function schema(env: string, contents: string): void {
-        writeFileSync(path.join(dir, `.env.${env}.schema`), contents);
+        writeFileSync(path.join(dir, `.env.${env}.example`), contents);
     }
 
     function dotenv(): string {
         return readFileSync(path.join(dir, '.env'), 'utf8');
     }
 
-    it('writes .env from schema file with schema validation', async () => {
+    it('writes .env from env template with schema validation', async () => {
         schema('foobaz', 'FOO=bar\nBAZ=qux\n');
 
         await buildDotEnv('foobaz');
@@ -130,16 +162,36 @@ describe('buildDotEnv', () => {
         await expect(buildDotEnv('prod')).rejects.toThrow('Environment "prod" not found in config');
     });
 
-    it('does not fall back to .env.schema for named envs', async () => {
-        writeFileSync(path.join(dir, '.env.schema'), 'FOO=bar\n');
+    it('does not fall back to .env.example for named envs', async () => {
+        const originalCwd = process.cwd();
+        const badDir = mkdtempSync(path.join(originalCwd, 'tmp-env-missing-template-'));
 
-        await expect(buildDotEnv('foo')).rejects.toThrow('Schema file not found: .env.foo.schema');
+        writeFileSync(
+            path.join(badDir, 'env.config.mjs'),
+            [
+                `import { z } from "zod";`,
+                `import { defineSchemaConfig } from ${JSON.stringify(pathToFileURL(configEntry).href)};`,
+                `export default defineSchemaConfig({`,
+                `    product: "myapp",`,
+                `    envs: { foo: { schema: z.object({ FOO: z.string() }) } },`,
+                `});`,
+            ].join('\n')
+        );
+        writeFileSync(path.join(badDir, '.env.example'), 'FOO=bar\n');
+
+        try {
+            process.chdir(badDir);
+            await expect(buildDotEnv('foo')).rejects.toThrow('Env template file not found: .env.foo.example');
+        } finally {
+            process.chdir(originalCwd);
+            rmSync(badDir, { recursive: true, force: true });
+        }
     });
 
     it('throws BuildDotenvError when config has no default export', async () => {
         const badDir = mkdtempSync(path.join(originalCwd, 'tmp-env-bad-config-'));
         writeFileSync(path.join(badDir, 'env.config.mjs'), `export const config = {};`);
-        writeFileSync(path.join(badDir, '.env.dev.schema'), 'FOO=bar\n');
+        writeFileSync(path.join(badDir, '.env.dev.example'), 'FOO=bar\n');
 
         try {
             process.chdir(badDir);
@@ -154,7 +206,7 @@ describe('buildDotEnv', () => {
     it('throws when schema keys missing in file', async () => {
         schema('missing', 'FOO=bar\n');
 
-        await expect(buildDotEnv('missing')).rejects.toThrow('Keys missing in .env.missing.schema: BAR');
+        await expect(buildDotEnv('missing')).rejects.toThrow('Validation failed for missing');
     });
 
     it('merges user-supplied values into .env', async () => {
@@ -248,7 +300,7 @@ describe('buildDotEnv', () => {
         expect(dotenv()).toContain('FOO=overridden');
     });
 
-    it('warns when PRODUCT key exists in schema file', async () => {
+    it('warns when PRODUCT key exists in env template', async () => {
         schema('productclash', 'PRODUCT=old\n');
 
         await buildDotEnv('productclash');
@@ -346,7 +398,7 @@ describe('buildDotEnv', () => {
     it('throws through schema validation when an env line is missing a separator', async () => {
         schema('foo', 'FOO\n');
 
-        await expect(buildDotEnv('foo')).rejects.toThrow('Keys missing in .env.foo.schema: FOO');
+        await expect(buildDotEnv('foo')).rejects.toThrow('Validation failed for foo');
     });
 });
 
@@ -376,11 +428,12 @@ describe('buildDotEnv single-env config', () => {
             path.join(dir, 'env.config.mjs'),
             [
                 `import { z } from "zod";`,
-                `export default {`,
+                `import { defineSchemaConfig } from ${JSON.stringify(pathToFileURL(configEntry).href)};`,
+                `export default defineSchemaConfig({`,
                 `    product: "myapp",`,
                 `    schema: z.object({ FOO: z.string(), POSTGRES_UID: z.string().optional() }),`,
                 extra,
-                `};`,
+                `});`,
             ]
                 .filter(Boolean)
                 .join('\n')
@@ -391,9 +444,9 @@ describe('buildDotEnv single-env config', () => {
         return readFileSync(path.join(dir, '.env'), 'utf8');
     }
 
-    it('writes .env from .env.schema', async () => {
+    it('writes .env from .env.example', async () => {
         writeSingleConfig();
-        writeFileSync(path.join(dir, '.env.schema'), 'FOO=bar\n');
+        writeFileSync(path.join(dir, '.env.example'), 'FOO=bar\n');
 
         await buildDotEnv();
 
@@ -403,7 +456,7 @@ describe('buildDotEnv single-env config', () => {
 
     it('merges top-level derived values', async () => {
         writeSingleConfig(`    derived: { POSTGRES_UID: "1000" },`);
-        writeFileSync(path.join(dir, '.env.schema'), 'FOO=bar\n');
+        writeFileSync(path.join(dir, '.env.example'), 'FOO=bar\n');
 
         await buildDotEnv();
 
@@ -412,7 +465,7 @@ describe('buildDotEnv single-env config', () => {
 
     it('resolves SSM refs with product prefix', async () => {
         writeSingleConfig();
-        writeFileSync(path.join(dir, '.env.schema'), 'FOO=ssm:foo\n');
+        writeFileSync(path.join(dir, '.env.example'), 'FOO=ssm:foo\n');
         sendMock.mockResolvedValueOnce({
             Parameters: [{ Name: 'myapp-foo', Value: 'secret' }],
             InvalidParameters: [],
@@ -426,7 +479,7 @@ describe('buildDotEnv single-env config', () => {
 
     it('warns and ignores env arguments', async () => {
         writeSingleConfig();
-        writeFileSync(path.join(dir, '.env.schema'), 'FOO=bar\n');
+        writeFileSync(path.join(dir, '.env.example'), 'FOO=bar\n');
 
         await buildDotEnv('prod');
 

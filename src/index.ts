@@ -1,18 +1,9 @@
-export { buildDotEnv, defineSchemaConfig as parseSchemaConfig } from './env.js';
+export { buildDotEnv } from './env.js';
+
+export { defineSchemaConfig, defineSchemaConfig as parseSchemaConfig } from './config.js';
 
 export { BuildDotenvError } from './errors.js';
 
 export { SSM_PREFIX } from './types.js';
 
-export type {
-    EnvKey,
-    EnvValue,
-    EnvVar,
-    ParsedSchemaConfig,
-    Schema,
-    SchemaConfig,
-    SchemaEnv,
-    SchemaFilePath,
-    SchemaConfig as EnvConfig,
-    Schema as EnvDef,
-} from './types.js';
+export type { EnvKey, EnvTemplateFilePath, EnvValue, EnvVar, Schema, EnvConfig, SchemaConfig } from './types.js';

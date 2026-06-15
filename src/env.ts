@@ -1,85 +1,16 @@
-import { chmod, readFile, writeFile } from 'node:fs/promises';
+import { chmod, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-
-import { parse } from 'dotenv';
-import type { ZodObject, ZodType } from 'zod';
 
 import { logger } from './logger.js';
 import { BuildDotenvError } from './errors.js';
 import { resolveSsm } from './ssm.js';
-import {
-    EnvRecord,
-    ParsedSchemaConfig,
-    SchemaVariables,
-    SSM_PREFIX,
-    type EnvKey,
-    type EnvVar,
-    type SchemaConfig,
-    type SchemaEnv,
-    type SchemaFilePath,
-} from './types.js';
+import { type Env, type EnvRecord, type Configs, type EnvConfig } from './types.js';
 
-
-export function defineSchemaConfig(config: SchemaConfig, nodeEnv?: SchemaEnv): ParsedSchemaConfig {
-     if (!/^[a-z0-9]+$/.test(config.product)) {
-        throw new BuildDotenvError(
-            `Invalid config: Invalid product name: "${config.product}" (must be lowercase alphanumeric)`
-        );
-    }
-
-    const hasEnvs = 'envs' in config && config.envs !== undefined;
-    const hasSchema = 'schema' in config && config.schema !== undefined;
-    const hasDerived = 'derived' in config && config.derived !== undefined;
-
-    if (hasEnvs && (hasSchema || hasDerived)) {
-        throw new BuildDotenvError('Invalid config: Provide either top-level schema/derived or envs, not both');
-    }
-
-    if (!hasEnvs && !hasSchema) {
-        throw new BuildDotenvError('Invalid config: Single-env config requires a top-level schema');
-    }
-
-    if (hasEnvs) {
-        const schemaEnv = nodeEnv ?? 'dev';
-
-        if (nodeEnv === undefined) {
-            logger.warn('Environment argument was not provided, falling back to "dev"');
-        }
-
-        const envDef = config.envs[schemaEnv];
-
-        if (!envDef) {
-            throw new BuildDotenvError(
-                `Invalid config: Environment "${schemaEnv}" not found in config. Available: ${Object.keys(
-                    config.envs
-                ).join(', ')}`
-            );
-        }
-
-        return {
-            product: config.product,
-            schemaFilePath: `.env.${schemaEnv}.schema`,
-            schema: envDef.schema,
-            derived: envDef.derived ?? {},
-        };
-    }
-
-    if (nodeEnv) {
-        logger.warn(`Single-env config does not define named environments, ignoring "${nodeEnv}"`);
-    }
-
-    return {
-        product: config.product,
-        schemaFilePath: '.env.schema',
-        schema: config.schema,
-        derived: config.derived ?? {},
-    };
-}
-
-
-function stringifyEnv(record: EnvRecord): string {
-    const lines = Object.entries(record).map(([key, value]) => {
+async function writeEnv(dir: string, record: EnvRecord): Promise<void> {
+    const envPath = path.join(dir, '.env');
+    const sortedRecord = Object.fromEntries(Object.entries(record).toSorted(([a], [b]) => a.localeCompare(b)));
+    const lines = Object.entries(sortedRecord).map(([key, value]) => {
         if (/[\n\r]/.test(value)) {
             throw new BuildDotenvError(`Invalid env value for "${key}": multiline values are not supported`);
         }
@@ -87,163 +18,65 @@ function stringifyEnv(record: EnvRecord): string {
         return `${key}=${value}`;
     });
 
-    return lines.length > 0 ? `${lines.join('\n')}\n` : '';
-}
-
-async function writeEnv(dir: string, schemaFilePath: SchemaFilePath, record: EnvRecord): Promise<void> {
-    const envPath = path.join(dir, '.env');
-
-    const sortedRecord = Object.fromEntries(Object.entries(record).toSorted(([a], [b]) => a.localeCompare(b)));
-
-    await writeFile(envPath, stringifyEnv(sortedRecord));
+    await writeFile(envPath, lines.length > 0 ? `${lines.join('\n')}\n` : '');
     await chmod(envPath, 0o600);
 
-    logger.info(`.env created from ${schemaFilePath} in ${dir}`);
+    logger.info(`.env created ${dir}`);
 }
 
-
-function assertAwsProfile(product: string, schemaFilePath: SchemaFilePath, awsProfile: string | undefined): void {
-    if (!awsProfile) {
-        return;
-    }
-
-    const schemaEnv =
-        schemaFilePath === '.env.schema' ? undefined : schemaFilePath.replace(/^\.env\./, '').replace(/\.schema$/, '');
-
-    if (!awsProfile.startsWith(`${product}-`)) {
-        logger.warn(`AWS_PROFILE "${awsProfile}" does not match product "${product}" (expected "${product}-*")`);
-    }
-
-    if (schemaEnv && !awsProfile.endsWith(`-${schemaEnv}`)) {
-        logger.warn(
-            `AWS_PROFILE "${awsProfile}" does not match environment "${schemaEnv}" (expected "*-${schemaEnv}")`
-        );
-    }
-}
-
-function assertRequiredKeys(schemaFilePath: SchemaFilePath, schema: ZodObject, record: EnvRecord): void {
-    const missing = Object.keys(schema.shape).filter(
-        (key) => !(schema.shape[key] as ZodType).safeParse(void 0).success && !(key in record)
-    );
-
-    if (missing.length > 0) {
-        throw new BuildDotenvError(`Keys missing in ${schemaFilePath}: ${missing.join(', ')}`);
-    }
-}
-
-function assertSchema(schemaFilePath: SchemaFilePath, schema: ZodObject, record: EnvRecord): void {
-    const result = schema.loose().safeParse(record);
-
-    if (result.success) {
-        return;
-    }
-
-    const detail = result.error.issues.map((issue) => `  ${issue.path.join('.')}: ${issue.message}`).join('\n');
-
-    throw new BuildDotenvError(`Validation failed for ${schemaFilePath}:\n${detail}`);
-}
-
-function warnDuplicateKeys(
-    layers: readonly {
-        readonly source: string;
-        readonly keys: readonly EnvKey[];
-    }[]
-): void {
-    layers
-        .flatMap((layer) => layer.keys.map((key) => [key, layer.source] as const))
-        .reduce<Record<EnvKey, string>>((seen, [key, source]) => {
-            const previous = seen[key];
-
-            if (previous) {
-                logger.warn(`${source} overrides key "${key}" (from ${previous})`);
-            }
-
-            return { ...seen, [key]: source };
-        }, {});
-}
-
-async function readSchemaVariables(dir: string, schemaFilePath: SchemaFilePath): Promise<SchemaVariables> {
-    try {
-        const schemaVariables = parse(await readFile(path.join(dir, schemaFilePath), 'utf8'));
-        const { fileEnvs, ssmRefs } = Object.entries(schemaVariables).reduce<{
-            fileEnvs: readonly EnvVar[];
-            ssmRefs: readonly EnvVar[];
-        }>(
-            (acc, [key, value]) =>
-                value.startsWith(SSM_PREFIX)
-                    ? { ...acc, ssmRefs: [...acc.ssmRefs, [key, value.slice(SSM_PREFIX.length)]] }
-                    : { ...acc, fileEnvs: [...acc.fileEnvs, [key, value]] },
-            { fileEnvs: [], ssmRefs: [] }
-        );
-
-        return {
-            fileEnvs,
-            ssmRefs,
-            schemaKeys: Object.keys(schemaVariables),
-        };
-    } catch (error) {
-        const err = error as NodeJS.ErrnoException;
-
-        if (err.code === 'ENOENT') {
-            throw new BuildDotenvError(`Schema file not found: ${schemaFilePath}`);
-        }
-
-        throw err;
-    }
-}
-
-
-
-async function readAndParseSchemaConfig(
-    dir: string,
-    nodeEnv: SchemaEnv | undefined
-): Promise<ParsedSchemaConfig> {
+async function loadConfig(dir: string, env?: Env): Promise<EnvConfig> {
     const configPath = path.resolve(dir, 'env.config.mjs');
 
-    const mod: unknown = await import(pathToFileURL(configPath).href);
+    const mod: unknown = await import(`${pathToFileURL(configPath).href}?updated=${String(Date.now())}`);
 
     if (!mod || typeof mod !== 'object' || !('default' in mod)) {
         throw new BuildDotenvError(`Config file must have a default export: ${configPath}`);
     }
 
-    return defineSchemaConfig((mod as { default: SchemaConfig }).default, nodeEnv);
+    const configs = (mod as { default: Configs }).default;
+
+    if (configs.kind === 'multi') {
+        const selectedEnv = env?.trim() ?? 'dev';
+        const selectedConfig = configs.envs[selectedEnv];
+
+        if (env === undefined) {
+            logger.warn('Falling back to dev environment');
+        }
+
+        if (!selectedConfig) {
+            throw new BuildDotenvError(
+                `Invalid config: Environment "${selectedEnv}" not found in config. Available: ${Object.keys(
+                    configs.envs
+                ).join(', ')}`
+            );
+        }
+
+        return selectedConfig;
+    }
+
+    if (env) {
+        logger.warn(`Single-env config does not define named environments, ignoring "${env}"`);
+    }
+
+    return configs.env;
 }
 
-export async function buildDotEnv(nodeEnv?: SchemaEnv): Promise<void> {
+export async function buildDotEnv(env?: Env): Promise<void> {
     const dir = process.cwd();
 
-    const { product, schemaFilePath, schema, derived } = await readAndParseSchemaConfig(dir, nodeEnv);
+    const { product, vars, schema } = await loadConfig(dir, env);
 
-    const { fileEnvs, ssmRefs, schemaKeys } = await readSchemaVariables(dir, schemaFilePath);
+    const ssmVars = await resolveSsm({ product, ssmKeys: vars.ssm });
 
-    warnDuplicateKeys([
-        {
-            source: 'schema',
-            keys: schemaKeys,
-        },
-        {
-            source: 'derived',
-            keys: Object.keys(derived),
-        },
-        {
-            source: 'product',
-            keys: ['PRODUCT'],
-        },
-    ]);
+    const record: EnvRecord = Object.fromEntries([...vars.envs, ...ssmVars, ...vars.derived, ...vars.product]);
 
-    assertAwsProfile(product, schemaFilePath, process.env['AWS_PROFILE']);
+    const result = schema.loose().safeParse(record);
 
-    const ssmEnvs = await resolveSsm({ product, mappings: ssmRefs });
+    if (!result.success) {
+        const detail = result.error.issues.map((issue) => `  ${issue.path.join('.')}: ${issue.message}`).join('\n');
 
-    const record: EnvRecord = Object.fromEntries([
-        ...fileEnvs,
-        ...ssmEnvs,
-        ...Object.entries(derived),
-        ['PRODUCT', product],
-    ]);
+        throw new BuildDotenvError(`Validation failed for ${env ?? 'dev'}:\n${detail}`);
+    }
 
-    assertRequiredKeys(schemaFilePath, schema, record);
-    assertSchema(schemaFilePath, schema, record);
-
-    await writeEnv(dir, schemaFilePath, record);
+    await writeEnv(dir, record);
 }

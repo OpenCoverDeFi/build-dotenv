@@ -97,16 +97,22 @@ describe('fetchSsmValues', () => {
         );
     });
 
-    it('throws when multiple env keys map to the same SSM parameter', async () => {
+    it('allows multiple env keys to map to the same SSM parameter', async () => {
+        sendMock.mockResolvedValueOnce({
+            Parameters: [{ Name: 'myapp-shared-secret', Value: 'secret' }],
+            InvalidParameters: [],
+        });
+
         const mappings: EnvVar[] = [
             ['DB_PASSWORD', 'shared-secret'],
             ['CACHE_PASSWORD', 'shared-secret'],
         ];
 
-        await expect(resolveSsm({ ssmClient: client, product: 'myapp', mappings })).rejects.toThrow(
-            'SSM parameters mapped to multiple env keys: shared-secret: DB_PASSWORD, CACHE_PASSWORD'
-        );
-        expect(sendMock).not.toHaveBeenCalled();
+        await expect(resolveSsm({ ssmClient: client, product: 'myapp', mappings })).resolves.toEqual([
+            ['DB_PASSWORD', 'secret'],
+            ['CACHE_PASSWORD', 'secret'],
+        ]);
+        expect(sendMock).toHaveBeenCalledTimes(1);
     });
 
     it('throws when a requested parameter resolves without a value', async () => {

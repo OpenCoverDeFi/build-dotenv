@@ -1,28 +1,73 @@
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { z } from 'zod';
 
-import { defineSchemaConfig } from '@/env.js';
+import { defineSchemaConfig } from '@/config.js';
 
-describe('parseSchemaConfig', () => {
-    it('returns parsed config for valid multi-env input', () => {
+function withCwd(files: Record<string, string>, test: () => void): void {
+    const originalCwd = process.cwd();
+    const dir = mkdtempSync(path.join(originalCwd, 'tmp-config-test-'));
+
+    try {
+        for (const [filePath, contents] of Object.entries(files)) {
+            const fullPath = path.join(dir, filePath);
+            const directory = path.dirname(fullPath);
+
+            if (!existsSync(directory)) {
+                mkdirSync(directory, { recursive: true });
+            }
+
+            writeFileSync(fullPath, contents);
+        }
+
+        process.chdir(dir);
+
+        test();
+    } finally {
+        process.chdir(originalCwd);
+        rmSync(dir, { recursive: true, force: true });
+    }
+}
+
+describe('defineSchemaConfig', () => {
+    it('returns parsed configs for valid multi-env input', () => {
         const schema = z.object({
             DATABASE_URL: z.string(),
             PORT: z.coerce.number(),
         });
 
-        const config = defineSchemaConfig({
-            product: 'myapp',
-            envs: {
-                dev: {
-                    schema,
+        withCwd({ '.env.dev.example': 'DATABASE_URL=postgres://localhost/db\nPORT=3000\n' }, () => {
+            const config = defineSchemaConfig({
+                product: 'myapp',
+                envs: {
+                    dev: {
+                        schema,
+                    },
                 },
-            },
-        });
+            });
 
-        expect(config.product).toBe('myapp');
-        expect(config.schemaFilePath).toBe('.env.dev.schema');
-        expect(config.schema).toBe(schema);
-        expect(config.derived).toEqual({});
+            expect(config).toEqual({
+                kind: 'multi',
+                product: 'myapp',
+                envs: {
+                    dev: {
+                        env: 'dev',
+                        product: 'myapp',
+                        vars: {
+                            envs: [
+                                ['DATABASE_URL', 'postgres://localhost/db'],
+                                ['PORT', '3000'],
+                            ],
+                            ssm: [],
+                            derived: [],
+                            product: [['PRODUCT', 'myapp']],
+                        },
+                        schema,
+                    },
+                },
+            });
+        });
     });
 
     it('returns parsed config for single-env input', () => {
@@ -30,18 +75,31 @@ describe('parseSchemaConfig', () => {
             DATABASE_URL: z.string(),
         });
 
-        const config = defineSchemaConfig({
-            product: 'myapp',
-            schema,
-            derived: {
-                POSTGRES_UID: '1000',
-            },
-        });
+        withCwd({ '.env.example': 'DATABASE_URL=postgres://localhost/db\n' }, () => {
+            const config = defineSchemaConfig({
+                product: 'myapp',
+                schema,
+                derived: {
+                    POSTGRES_UID: '1000',
+                },
+            });
 
-        expect(config.product).toBe('myapp');
-        expect(config.schemaFilePath).toBe('.env.schema');
-        expect(config.schema).toBe(schema);
-        expect(config.derived).toEqual({ POSTGRES_UID: '1000' });
+            expect(config).toEqual({
+                kind: 'single',
+                product: 'myapp',
+                env: {
+                    env: '',
+                    product: 'myapp',
+                    vars: {
+                        envs: [['DATABASE_URL', 'postgres://localhost/db']],
+                        ssm: [],
+                        derived: [['POSTGRES_UID', '1000']],
+                        product: [['PRODUCT', 'myapp']],
+                    },
+                    schema,
+                },
+            });
+        });
     });
 
     it('throws on invalid product name', () => {
@@ -50,7 +108,7 @@ describe('parseSchemaConfig', () => {
                 product: 'My App',
                 envs: {},
             })
-        ).toThrow('Invalid product name');
+        ).toThrow('Invalid input');
     });
 
     it('throws on product name with hyphens', () => {
@@ -59,10 +117,10 @@ describe('parseSchemaConfig', () => {
                 product: 'my-app',
                 envs: {},
             })
-        ).toThrow('Invalid product name');
+        ).toThrow('Invalid input');
     });
 
-    it('selects a named environment', () => {
+    it('returns all named environments', () => {
         const schema = z.object({
             DATABASE_URL: z.string(),
             PORT: z.coerce.number(),
@@ -71,19 +129,103 @@ describe('parseSchemaConfig', () => {
             DATABASE_URL: z.string(),
         });
 
-        const config = defineSchemaConfig(
+        withCwd(
             {
+                '.env.dev.example': 'DATABASE_URL=postgres://localhost/db\nPORT=3000\n',
+                '.env.prod.example': 'DATABASE_URL=postgres://localhost/db\n',
+            },
+            () => {
+                const config = defineSchemaConfig({
+                    product: 'myapp',
+                    envs: {
+                        dev: { schema },
+                        prod: { schema: prodSchema },
+                    },
+                });
+
+                expect(config).toEqual({
+                    kind: 'multi',
+                    product: 'myapp',
+                    envs: {
+                        dev: {
+                            env: 'dev',
+                            product: 'myapp',
+                            vars: {
+                                envs: [
+                                    ['DATABASE_URL', 'postgres://localhost/db'],
+                                    ['PORT', '3000'],
+                                ],
+                                ssm: [],
+                                derived: [],
+                                product: [['PRODUCT', 'myapp']],
+                            },
+                            schema,
+                        },
+                        prod: {
+                            env: 'prod',
+                            product: 'myapp',
+                            vars: {
+                                envs: [['DATABASE_URL', 'postgres://localhost/db']],
+                                ssm: [],
+                                derived: [],
+                                product: [['PRODUCT', 'myapp']],
+                            },
+                            schema: prodSchema,
+                        },
+                    },
+                });
+            }
+        );
+    });
+
+    it('throws when a configured env template file does not exist', () => {
+        const schema = z.object({
+            DATABASE_URL: z.string(),
+        });
+
+        withCwd({ '.env.dev.example': 'DATABASE_URL=postgres://localhost/db\n' }, () => {
+            expect(() =>
+                defineSchemaConfig({
+                    product: 'myapp',
+                    envs: {
+                        dev: { schema },
+                        staging: { schema },
+                    },
+                })
+            ).toThrow('Env template file not found: .env.staging.example');
+        });
+    });
+
+    it('keeps ssm-prefixed values in config keys', () => {
+        const schema = z.object({
+            API_KEY: z.string(),
+        });
+
+        withCwd({ '.env.dev.example': 'API_KEY=ssm:api-key\n' }, () => {
+            const config = defineSchemaConfig({
                 product: 'myapp',
                 envs: {
                     dev: { schema },
-                    prod: { schema: prodSchema },
                 },
-            },
-            'prod'
-        );
+            });
 
-        expect(config.schemaFilePath).toBe('.env.prod.schema');
-        expect(config.schema).toBe(prodSchema);
+            if (config.kind !== 'multi') {
+                throw new Error('Expected multi config');
+            }
+
+            const devConfig = config.envs.dev;
+
+            if (!devConfig) {
+                throw new Error('Expected dev config');
+            }
+
+            expect(devConfig.vars).toEqual({
+                envs: [],
+                ssm: [['API_KEY', 'api-key']],
+                derived: [],
+                product: [['PRODUCT', 'myapp']],
+            });
+        });
     });
 
     it('throws when top-level schema and envs are both provided', () => {
@@ -98,8 +240,8 @@ describe('parseSchemaConfig', () => {
                 envs: {
                     dev: { schema },
                 },
-            } as never)
-        ).toThrow('either top-level schema/derived or envs');
+            })
+        ).toThrow('Invalid input');
     });
 
     it('throws when top-level derived is provided without schema', () => {
@@ -110,6 +252,6 @@ describe('parseSchemaConfig', () => {
                     POSTGRES_UID: '1000',
                 },
             } as never)
-        ).toThrow('requires a top-level schema');
+        ).toThrow('Invalid input');
     });
 });

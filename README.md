@@ -1,6 +1,6 @@
 # @OpenCoverDeFi/build-dotenv
 
-Zod-validated `.env` builder that resolves AWS SSM parameters. Reads `.env.schema` files, fetches secrets from Parameter Store, validates everything against a Zod schema, and writes the final `.env`.
+Zod-validated `.env` builder that resolves AWS SSM parameters. Reads `.env` template files, fetches secrets from Parameter Store, validates everything against a Zod schema, and writes the final `.env`.
 
 ## Install
 
@@ -13,7 +13,7 @@ production dependencies only, install it as a normal dependency instead.
 
 ## How to use
 
-Use this package as a project-local `.env` generator. A consuming package should install it, define an `env.config.mjs` file at the package root, keep checked-in `.env.schema` or `.env.*.schema` files, and run the `build-dotenv` CLI before starting or deploying the service.
+Use this package as a project-local `.env` generator. A consuming package should install it, define an `env.config.mjs` file at the package root, keep checked-in `.env.example` or `.env.*.example` files, and run the `build-dotenv` CLI before starting or deploying the service.
 
 Add a script in the consuming package:
 
@@ -32,7 +32,7 @@ pnpm build-dotenv dev
 pnpm build-dotenv staging
 ```
 
-The CLI reads `env.config.mjs`, loads one schema file, resolves `ssm:` values from AWS SSM, validates the final values with the configured Zod schema, adds `PRODUCT`, and writes `.env`.
+The CLI reads `env.config.mjs`, loads one env template file, resolves `ssm:` values from AWS SSM, validates the final values with the configured Zod schema, adds `PRODUCT`, and writes `.env`.
 
 ## Quick start
 
@@ -81,11 +81,11 @@ export default {
 
 `product` must be lowercase alphanumeric. Use either top-level `schema`/`derived` or `envs`, not both.
 
-`derived` are optional runtime key-value pairs that get merged into the final `.env`. They don't need to appear in the schema file — useful for values resolved dynamically (e.g. host UIDs, computed database names).
+`derived` are optional runtime key-value pairs that get merged into the final `.env`. They don't need to appear in the env template file — useful for values resolved dynamically (e.g. host UIDs, computed database names).
 
-### 2. Create a schema file
+### 2. Create an env template file
 
-`.env.dev.schema`:
+`.env.dev.example`:
 
 ```
 DATABASE_URL=ssm:db-url-dev
@@ -109,7 +109,7 @@ POSTGRES_URL=postgres://${POSTGRES_USER}:${POSTGRES_PWD}@${POSTGRES_HOST}/${POST
 
 Output is sorted alphabetically, so dependencies (e.g. `POSTGRES_HOST`) always appear before references (e.g. `POSTGRES_URL`).
 
-With a single-env config, the tool reads `.env.schema`. With a named-env config, the tool reads `.env.{env}.schema`.
+With a single-env config, the tool reads `.env.example`. With a named-env config, the tool reads `.env.{env}.example`.
 
 ### 3. Run
 
@@ -134,11 +134,11 @@ pnpm build-dotenv            # uses "dev" with a warning
 ```
 
 For single-env configs, run `build-dotenv` without an env argument. If an env argument is provided, the tool warns that
-the config has no named environments and still reads `.env.schema`.
+the config has no named environments and still reads `.env.example`.
 
 This will:
 
-1. Load the selected schema file and group values by source (file, SSM, derived)
+1. Load the selected env template file and group values by source (file, SSM, derived)
 2. Resolve SSM parameters (`myapp-db-url-dev`, `myapp-api-key-dev`) from AWS
 3. Validate all required schema keys are present and pass the Zod schema
 4. Add `PRODUCT` (set to the config's `product` value)
@@ -148,10 +148,10 @@ This will:
 
 SSM parameter names are constructed as `{product}-{paramName}`:
 
-| Schema file value | SSM parameter name  |
-| ----------------- | ------------------- |
-| `ssm:db-url-dev`  | `myapp-db-url-dev`  |
-| `ssm:api-key-dev` | `myapp-api-key-dev` |
+| Template file value | SSM parameter name  |
+| ------------------- | ------------------- |
+| `ssm:db-url-dev`    | `myapp-db-url-dev`  |
+| `ssm:api-key-dev`   | `myapp-api-key-dev` |
 
 AWS credentials follow the default credential chain. Set `AWS_PROFILE` to select a profile.
 
@@ -167,8 +167,8 @@ If `AWS_PROFILE` is unset, validation is skipped and the default credential chai
 
 ## Future env loading direction
 
-This package currently builds `.env` from one selected schema file. With a named env, it reads `.env.{env}.schema`.
-With a single-env config, it reads `.env.schema`.
+This package currently builds `.env` from one selected env template file. With a named env, it reads `.env.{env}.example`.
+With a single-env config, it reads `.env.example`.
 
 Longer term, we may want runtime env loading closer to the Next.js model. Next.js treats `.env` as the lowest-priority
 default file and then overlays more specific files. For `NODE_ENV=production`, the effective lookup order is:

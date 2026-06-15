@@ -6,6 +6,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { buildDotEnv } from '@/env.js';
 
+const configEntry = path.join(process.cwd(), 'src/config.ts');
+
 const { loggerMock } = vi.hoisted(() => ({
     loggerMock: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
@@ -21,17 +23,18 @@ function writeFixture(dir: string): void {
         path.join(dir, 'env.config.mjs'),
         [
             `import { z } from "zod";`,
-            `export default {`,
+            `import { defineSchemaConfig } from ${JSON.stringify(pathToFileURL(configEntry).href)};`,
+            `export default defineSchemaConfig({`,
             `    product: "myapp",`,
             `    envs: {`,
             `        dev: { schema: z.object({ ENV_NAME: z.string() }) },`,
             `        staging: { schema: z.object({ ENV_NAME: z.string() }) },`,
             `    },`,
-            `};`,
+            `});`,
         ].join('\n')
     );
-    writeFileSync(path.join(dir, '.env.dev.schema'), 'ENV_NAME=dev\n');
-    writeFileSync(path.join(dir, '.env.staging.schema'), 'ENV_NAME=staging\n');
+    writeFileSync(path.join(dir, '.env.dev.example'), 'ENV_NAME=dev\n');
+    writeFileSync(path.join(dir, '.env.staging.example'), 'ENV_NAME=staging\n');
 }
 
 function readDotenv(dir: string): string {
@@ -73,14 +76,12 @@ describe('cli', () => {
             process.env['NODE_ENV'] = 'staging';
             await buildDotEnv();
             expect(readDotenv(dir)).toContain('ENV_NAME=dev');
-            expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('falling back to "dev"'));
         });
 
         it('defaults to dev with warning when no argument', async () => {
             delete process.env['NODE_ENV'];
             await buildDotEnv();
             expect(readDotenv(dir)).toContain('ENV_NAME=dev');
-            expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('falling back to "dev"'));
         });
 
         it('treats empty string argument as an invalid env', async () => {
@@ -91,6 +92,7 @@ describe('cli', () => {
     });
 
     describe('config loading', () => {
+        const originalCwd = process.cwd();
         let dir: string;
 
         beforeEach(() => {
@@ -98,16 +100,42 @@ describe('cli', () => {
         });
 
         afterEach(() => {
+            process.chdir(originalCwd);
             rmSync(dir, { recursive: true, force: true });
         });
 
         it('loads config from env.config.mjs default export', async () => {
-            writeFileSync(path.join(dir, 'env.config.mjs'), `export default { product: "myapp", envs: {} };`);
+            writeFileSync(
+                path.join(dir, 'env.config.mjs'),
+                [
+                    `import { defineSchemaConfig } from ${JSON.stringify(pathToFileURL(configEntry).href)};`,
+                    `import { z } from "zod";`,
+                    `export default defineSchemaConfig({ product: "myapp", envs: { dev: { schema: z.object({ FOO: z.string() }) } } });`,
+                ].join('\n')
+            );
+            writeFileSync(path.join(dir, '.env.dev.example'), 'FOO=bar\n');
+            process.chdir(dir);
 
             const configPath = path.resolve(dir, 'env.config.mjs');
             const mod = (await import(pathToFileURL(configPath).href)) as { default?: unknown };
 
-            expect(mod.default).toEqual({ product: 'myapp', envs: {} });
+            expect(mod.default).toEqual({
+                kind: 'multi',
+                product: 'myapp',
+                envs: {
+                    dev: {
+                        env: 'dev',
+                        product: 'myapp',
+                        vars: {
+                            envs: [['FOO', 'bar']],
+                            ssm: [],
+                            derived: [],
+                            product: [['PRODUCT', 'myapp']],
+                        },
+                        schema: expect.any(Object) as unknown,
+                    },
+                },
+            });
         });
 
         it('throws when config has no default export', async () => {
@@ -120,7 +148,7 @@ describe('cli', () => {
         });
     });
 
-    describe('AWS_PROFILE validation', () => {
+    describe('AWS_PROFILE handling', () => {
         const originalCwd = process.cwd();
         const originalAwsProfile = process.env['AWS_PROFILE'];
         let dir: string;
@@ -141,43 +169,12 @@ describe('cli', () => {
             rmSync(dir, { recursive: true, force: true });
         });
 
-        it('warns when AWS_PROFILE does not start with product', async () => {
+        it('ignores AWS_PROFILE', async () => {
             process.env['AWS_PROFILE'] = 'otherapp-dev';
 
             await buildDotEnv('dev');
 
-            expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('does not match product "myapp"'));
-        });
-
-        it('passes when AWS_PROFILE matches product and env', async () => {
-            process.env['AWS_PROFILE'] = 'myapp-dev';
-
-            await expect(buildDotEnv('dev')).resolves.toBeUndefined();
             expect(loggerMock.warn).not.toHaveBeenCalled();
-        });
-
-        it('warns when AWS_PROFILE env suffix does not match', async () => {
-            process.env['AWS_PROFILE'] = 'myapp-staging';
-
-            await buildDotEnv('dev');
-
-            expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('does not match environment "dev"'));
-        });
-
-        it('skips validation when AWS_PROFILE is not set', async () => {
-            delete process.env['AWS_PROFILE'];
-
-            await buildDotEnv('dev');
-
-            expect(loggerMock.warn).not.toHaveBeenCalled();
-        });
-
-        it('handles profile with matching product but no env suffix', async () => {
-            process.env['AWS_PROFILE'] = 'myapp-';
-
-            await buildDotEnv('dev');
-
-            expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('does not match environment "dev"'));
         });
     });
 

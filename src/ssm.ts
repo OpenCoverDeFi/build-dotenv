@@ -1,16 +1,12 @@
 import { GetParametersCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { BuildDotenvError } from './errors.js';
-import type { EnvKey, EnvValue, EnvVar } from './types.js';
+import type { EnvValue, EnvVar } from './types.js';
 
 const BATCH_SIZE = 10;
 
-async function fetchSsm(
-    ssmClient: SSMClient,
-    product: string,
-    mappings: readonly EnvVar[]
-): Promise<readonly EnvVar[]> {
+async function fetchSsm(ssmClient: SSMClient, product: string, ssmKeys: readonly EnvVar[]): Promise<readonly EnvVar[]> {
     const toSsmKey = (parameter: EnvValue): string => `${product}-${parameter}`;
-    const names = mappings.map(([, parameter]) => toSsmKey(parameter));
+    const names = ssmKeys.map(([, parameter]) => toSsmKey(parameter));
 
     const result = await ssmClient.send(new GetParametersCommand({ Names: names, WithDecryption: true }));
 
@@ -31,7 +27,7 @@ async function fetchSsm(
         {}
     );
 
-    return mappings.map(([envKey, parameter]): EnvVar => {
+    return ssmKeys.map(([envKey, parameter]): EnvVar => {
         const name = toSsmKey(parameter);
         const value = valueByName[name];
 
@@ -43,44 +39,26 @@ async function fetchSsm(
     });
 }
 
-async function batch(ssmClient: SSMClient, product: string, mappings: readonly EnvVar[]): Promise<readonly EnvVar[]> {
-    const batches = Array.from({ length: Math.ceil(mappings.length / BATCH_SIZE) }, (_, i) =>
-        mappings.slice(i * BATCH_SIZE, (i + 1) * BATCH_SIZE)
+async function batch(ssmClient: SSMClient, product: string, ssmKeys: readonly EnvVar[]): Promise<readonly EnvVar[]> {
+    const batches = Array.from({ length: Math.ceil(ssmKeys.length / BATCH_SIZE) }, (_, i) =>
+        ssmKeys.slice(i * BATCH_SIZE, (i + 1) * BATCH_SIZE)
     );
     const results = await Promise.all(batches.map((batch) => fetchSsm(ssmClient, product, batch)));
     return results.flat();
 }
 
-function assertUniqueSsm(mappings: readonly EnvVar[]): void {
-    const envKeysByParameter = mappings.reduce<Record<EnvValue, EnvKey[]>>((acc, [envKey, parameter]) => {
-        return { ...acc, [parameter]: [...(acc[parameter] ?? []), envKey] };
-    }, {});
-
-    const duplicates = Object.entries(envKeysByParameter).flatMap(([parameter, envKeys]) => {
-        return envKeys.length > 1 ? [`${parameter}: ${envKeys.join(', ')}`] : [];
-    });
-
-    if (duplicates.length > 0) {
-        throw new BuildDotenvError(`SSM parameters mapped to multiple env keys: ${duplicates.join('; ')}`);
-    }
-}
-
 type ResolveSsmOptions = {
     readonly ssmClient?: SSMClient;
     readonly product: string;
-    readonly mappings: readonly EnvVar[];
-};
+} & ({ readonly ssmKeys: readonly EnvVar[] } | { readonly mappings: readonly EnvVar[] });
 
-export async function resolveSsm({
-    ssmClient = new SSMClient(),
-    product,
-    mappings,
-}: ResolveSsmOptions): Promise<readonly EnvVar[]> {
-    if (mappings.length === 0) {
+export async function resolveSsm(options: ResolveSsmOptions): Promise<readonly EnvVar[]> {
+    const { ssmClient = new SSMClient(), product } = options;
+    const ssmKeys = 'ssmKeys' in options ? options.ssmKeys : options.mappings;
+
+    if (ssmKeys.length === 0) {
         return [];
     }
 
-    assertUniqueSsm(mappings);
-
-    return batch(ssmClient, product, mappings);
+    return batch(ssmClient, product, ssmKeys);
 }

@@ -9,7 +9,7 @@ const program = new Command();
 
 program
     .name('build-dotenv')
-    .description('Build a validated .env file from .env schema files and AWS SSM values')
+    .description('Build a validated .env file from .env template files and AWS SSM values')
     .argument('[env]', 'environment name, e.g. dev or staging')
     .action(async (env?: string) => {
         try {
