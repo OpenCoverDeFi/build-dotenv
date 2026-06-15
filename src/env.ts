@@ -60,7 +60,7 @@ export async function writeEnv(dir: string, varsBySource: VarsBySource): Promise
     logger.info(`.env created ${dir}`);
 }
 
-async function loadEnvConfig(dir: string, env?: EnvName): Promise<EnvConfig> {
+async function loadConfig(dir: string): Promise<BuildDotenvConfig> {
     const configPath = path.resolve(dir, 'env.config.mjs');
 
     const mod: unknown = await import(`${pathToFileURL(configPath).href}?updated=${String(Date.now())}`);
@@ -69,8 +69,10 @@ async function loadEnvConfig(dir: string, env?: EnvName): Promise<EnvConfig> {
         throw new BuildDotenvError(`Config file must have a default export: ${configPath}`);
     }
 
-    const buildDotenvConfig = (mod as { default: BuildDotenvConfig }).default;
+    return (mod as { default: BuildDotenvConfig }).default;
+}
 
+function selectEnvConfig(buildDotenvConfig: BuildDotenvConfig, env?: EnvName): EnvConfig {
     if (buildDotenvConfig.kind === 'multi') {
         const selectedEnv = env?.trim() ?? 'dev';
         const selectedEnvConfig = buildDotenvConfig.envConfigs[selectedEnv];
@@ -100,7 +102,7 @@ async function loadEnvConfig(dir: string, env?: EnvName): Promise<EnvConfig> {
 export async function buildDotenv(env?: EnvName): Promise<void> {
     const dir = process.cwd();
 
-    const { product, varsBySource, schema } = await loadEnvConfig(dir, env);
+    const { product, varsBySource, schema } = selectEnvConfig(await loadConfig(dir), env);
 
     const ssmVars = await resolveSsm({ product, envVars: varsBySource.ssm });
     const resolvedVars: VarsBySource = { ...varsBySource, ssm: ssmVars };
