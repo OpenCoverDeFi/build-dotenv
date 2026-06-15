@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { parse } from 'dotenv';
 import { z } from 'zod';
@@ -86,9 +87,9 @@ const productSchema = z.string().regex(/^[a-z0-9]+$/, {
 const singleConfigSchema = z
     .object({
         product: productSchema,
-        schema: z.instanceof(z.ZodObject),
+        schema: z.instanceof(z.ZodObject, { message: 'A Zod object schema is required' }),
         derived: z.record(z.string(), z.string()).default({}),
-        envs: z.never().optional(),
+        envs: z.never({ message: '`envs` is only valid in a multi-env config' }).optional(),
     })
     .strict()
     .transform(
@@ -109,7 +110,7 @@ const singleConfigSchema = z
 
 const envSchemaSchema = z
     .object({
-        schema: z.instanceof(z.ZodObject),
+        schema: z.instanceof(z.ZodObject, { message: 'Each env must define a Zod object schema' }),
         derived: z.record(z.string(), z.string()).default({}),
     })
     .strict();
@@ -120,8 +121,10 @@ const multiConfigSchema = z
         envs: z.record(z.string(), envSchemaSchema).refine((envs) => Object.keys(envs).length > 0, {
             message: 'At least one environment must be configured',
         }),
-        schema: z.never().optional(),
-        derived: z.never().optional(),
+        schema: z
+            .never({ message: '`schema` is only valid in a single-env config; use `envs` for multiple' })
+            .optional(),
+        derived: z.never({ message: '`derived` must be set per-env inside `envs`' }).optional(),
     })
     .strict()
     .transform(({ product, envs }): BuildDotenvConfig => {
@@ -144,14 +147,43 @@ const multiConfigSchema = z
         };
     });
 
-const configSchema = z.union([multiConfigSchema, singleConfigSchema]);
-
 export function defineConfig(config: SchemaConfig): BuildDotenvConfig {
-    const result = configSchema.safeParse(config);
+    // A config is either single-env or multi-env. The shapes are mutually exclusive, but a
+    // Zod union reports generic "invalid union" errors that hide the useful branch-specific
+    // message. Parse each branch explicitly so we can return the matching config or report
+    // the closest schema error.
+    const single = singleConfigSchema.safeParse(config);
 
-    if (!result.success) {
-        throw new BuildDotenvError(`Invalid config: ${result.error.issues[0]?.message ?? 'Invalid schema config'}`);
+    if (single.success) {
+        return single.data;
     }
 
-    return result.data;
+    const multi = multiConfigSchema.safeParse(config);
+
+    if (multi.success) {
+        return multi.data;
+    }
+
+    // Neither matched: report the errors from the closest shape (the one with fewer issues).
+    const error = multi.error.issues.length < single.error.issues.length ? multi.error : single.error;
+    const detail = error.issues.map((issue) => `  ${issue.path.join('.') || '(config)'}: ${issue.message}`).join('\n');
+
+    throw new BuildDotenvError(`Invalid config:\n${detail}`);
+}
+
+/*
+ * Importing env.config.mjs evaluates its top-level `defineConfig(...)` call.
+ * That validates the config during module loading, so invalid configs throw
+ * before any env template is read or any SSM parameter is fetched.
+ */
+export async function loadConfig(dir: string): Promise<BuildDotenvConfig> {
+    const configPath = path.resolve(dir, 'env.config.mjs');
+
+    const mod: unknown = await import(pathToFileURL(configPath).href);
+
+    if (!mod || typeof mod !== 'object' || !('default' in mod)) {
+        throw new BuildDotenvError(`Config file must have a default export: ${configPath}`);
+    }
+
+    return (mod as { default: BuildDotenvConfig }).default;
 }

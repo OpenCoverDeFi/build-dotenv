@@ -13,7 +13,7 @@ production dependencies only, install it as a normal dependency instead.
 
 ## How to use
 
-Use this package as a project-local `.env` generator. A consuming package should install it, define an `env.config.mjs` file at the package root, keep checked-in `.env.example` or `.env.*.example` files, and run the `build-dotenv` CLI before starting or deploying the service.
+Use this package as a project-local `.env` generator. A consuming package should install it, define an `env.config.mjs` file at the package root (its default export wrapped in `defineConfig`), keep checked-in `.env.example` or `.env.*.example` files, and run the `build-dotenv` CLI before starting or deploying the service.
 
 Add a script in the consuming package:
 
@@ -42,15 +42,18 @@ For a package with one env shape, create `env.config.mjs` in your project root:
 
 ```js
 import { z } from 'zod';
+import { defineConfig } from '@OpenCoverDeFi/build-dotenv';
 
-export default {
+// `build-dotenv` imports this file, so loading it runs validation: defineConfig
+// validates the config and throws on errors before any template is read.
+export default defineConfig({
   product: 'myapp',
   schema: z.object({
     DATABASE_URL: z.string().url(),
     API_KEY: z.string(),
     PORT: z.coerce.number(),
   }),
-};
+});
 ```
 
 For a package with named envs, use `envs`:
@@ -58,8 +61,9 @@ For a package with named envs, use `envs`:
 ```js
 import { execSync } from 'node:child_process';
 import { z } from 'zod';
+import { defineConfig } from '@OpenCoverDeFi/build-dotenv';
 
-export default {
+export default defineConfig({
   product: 'myapp',
   envs: {
     dev: {
@@ -76,7 +80,7 @@ export default {
       },
     },
   },
-};
+});
 ```
 
 `product` must be lowercase alphanumeric. Use either top-level `schema`/`derived` or `envs`, not both.
@@ -107,7 +111,7 @@ POSTGRES_PWD=test
 POSTGRES_URL=postgres://${POSTGRES_USER}:${POSTGRES_PWD}@${POSTGRES_HOST}/${POSTGRES_DB}
 ```
 
-Output is sorted alphabetically, so dependencies (e.g. `POSTGRES_HOST`) always appear before references (e.g. `POSTGRES_URL`).
+Output is sorted alphabetically, with `derived` values written last so they can reference any earlier variable when the file is sourced. This keeps dependencies (e.g. `POSTGRES_HOST`) before references (e.g. `POSTGRES_URL`).
 
 With a single-env config, the tool reads `.env.example`. With a named-env config, the tool reads `.env.{env}.example`.
 
@@ -142,7 +146,7 @@ This will:
 2. Resolve SSM parameters (`myapp-db-url-dev`, `myapp-api-key-dev`) from AWS
 3. Validate all required schema keys are present and pass the Zod schema
 4. Add `PRODUCT` (set to the config's `product` value)
-5. Sort alphabetically and write `.env`
+5. Sort alphabetically (with `derived` values written last) and write `.env`
 
 ## SSM parameter naming
 

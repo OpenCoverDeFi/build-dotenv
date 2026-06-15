@@ -1,6 +1,5 @@
 import { chmod, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 import { logger } from './logger.js';
 import { BuildDotenvError } from './errors.js';
@@ -13,6 +12,7 @@ import {
     type BuildDotenvConfig,
     type EnvConfig,
 } from './types.js';
+import { loadConfig } from './config.js';
 
 // Encode a value so it round-trips through `dotenv.parse`. We only ever wrap in single
 // quotes or backticks, both of which dotenv treats as fully literal (double quotes are
@@ -58,18 +58,6 @@ export async function writeEnv(dir: string, varsBySource: VarsBySource): Promise
     await chmod(envPath, 0o600);
 
     logger.info(`.env created ${dir}`);
-}
-
-async function loadConfig(dir: string): Promise<BuildDotenvConfig> {
-    const configPath = path.resolve(dir, 'env.config.mjs');
-
-    const mod: unknown = await import(`${pathToFileURL(configPath).href}?updated=${String(Date.now())}`);
-
-    if (!mod || typeof mod !== 'object' || !('default' in mod)) {
-        throw new BuildDotenvError(`Config file must have a default export: ${configPath}`);
-    }
-
-    return (mod as { default: BuildDotenvConfig }).default;
 }
 
 function selectEnvConfig(buildDotenvConfig: BuildDotenvConfig, env?: EnvName): EnvConfig {

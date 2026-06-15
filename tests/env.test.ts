@@ -29,8 +29,7 @@ vi.mock('@aws-sdk/client-ssm', () => ({
     },
 }));
 
-// One shared config fixture (real zod) covering every scenario. Each test writes its
-// own `.env.<env>.example` and builds the matching env. Fixtures live under the repo so
+// One config fixture (real zod) covering every scenario. Fixtures live under the repo so
 // the bare `zod` import resolves from the project's node_modules.
 const CONFIG = [
     `import { z } from "zod";`,
@@ -83,6 +82,10 @@ const DEFAULT_TEMPLATES: Record<string, string> = {
     ssmstr: 'DATABASE_URL=postgres://localhost/db\nPORT=3000\n',
 };
 
+function dotenv(): string {
+    return readFileSync(path.join(process.cwd(), '.env'), 'utf8');
+}
+
 describe('buildDotenv', () => {
     const originalCwd = process.cwd();
     let dir: string;
@@ -103,16 +106,21 @@ describe('buildDotenv', () => {
     });
 
     beforeEach(() => {
+        process.chdir(dir);
         delete process.env['AWS_PROFILE'];
         vi.clearAllMocks();
     });
 
     function schema(env: string, contents: string): void {
-        writeFileSync(path.join(dir, `.env.${env}.example`), contents);
-    }
+        const caseDir = mkdtempSync(path.join(dir, `case-${env}-`));
 
-    function dotenv(): string {
-        return readFileSync(path.join(dir, '.env'), 'utf8');
+        for (const [defaultEnv, defaultContents] of Object.entries(DEFAULT_TEMPLATES)) {
+            writeFileSync(path.join(caseDir, `.env.${defaultEnv}.example`), defaultContents);
+        }
+
+        writeFileSync(path.join(caseDir, `.env.${env}.example`), contents);
+        writeFileSync(path.join(caseDir, 'env.config.mjs'), CONFIG);
+        process.chdir(caseDir);
     }
 
     it('writes .env from env template with schema validation', async () => {
@@ -325,13 +333,13 @@ describe('buildDotenv', () => {
 
         await buildDotenv('foo');
 
-        const mode = statSync(path.join(dir, '.env')).mode & 0o777;
+        const mode = statSync(path.join(process.cwd(), '.env')).mode & 0o777;
         expect(mode).toBe(0o600);
     });
 
     it('tightens permissions on an existing .env file', async () => {
         schema('foo', 'FOO=bar\n');
-        const envPath = path.join(dir, '.env');
+        const envPath = path.join(process.cwd(), '.env');
         writeFileSync(envPath, 'FOO=old\n', { mode: 0o644 });
         chmodSync(envPath, 0o644);
 

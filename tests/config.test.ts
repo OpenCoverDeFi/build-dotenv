@@ -108,7 +108,7 @@ describe('defineConfig', () => {
                 product: 'My App',
                 envs: {},
             })
-        ).toThrow('Invalid input');
+        ).toThrow('Invalid product name (must be lowercase alphanumeric)');
     });
 
     it('throws on product name with hyphens', () => {
@@ -117,7 +117,7 @@ describe('defineConfig', () => {
                 product: 'my-app',
                 envs: {},
             })
-        ).toThrow('Invalid input');
+        ).toThrow('Invalid product name (must be lowercase alphanumeric)');
     });
 
     it('returns all named environments', () => {
@@ -241,7 +241,7 @@ describe('defineConfig', () => {
                     dev: { schema },
                 },
             })
-        ).toThrow('Invalid input');
+        ).toThrow('`envs` is only valid in a multi-env config');
     });
 
     it('throws when top-level derived is provided without schema', () => {
@@ -252,6 +252,6 @@ describe('defineConfig', () => {
                     POSTGRES_UID: '1000',
                 },
             } as never)
-        ).toThrow('Invalid input');
+        ).toThrow('A Zod object schema is required');
     });
 });
