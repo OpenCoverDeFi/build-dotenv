@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { logger } from './logger.js';
 import { BuildDotenvError } from './errors.js';
 import { resolveSsm } from './ssm.js';
-import { type Env, type EnvRecord, type Configs, type EnvConfig } from './types.js';
+import { type EnvName, type EnvRecord, type BuildDotenvConfig, type EnvConfig } from './types.js';
 
 async function writeEnv(dir: string, record: EnvRecord): Promise<void> {
     const envPath = path.join(dir, '.env');
@@ -24,7 +24,7 @@ async function writeEnv(dir: string, record: EnvRecord): Promise<void> {
     logger.info(`.env created ${dir}`);
 }
 
-async function loadEnvConfig(dir: string, env?: Env): Promise<EnvConfig> {
+async function loadEnvConfig(dir: string, env?: EnvName): Promise<EnvConfig> {
     const configPath = path.resolve(dir, 'env.config.mjs');
 
     const mod: unknown = await import(`${pathToFileURL(configPath).href}?updated=${String(Date.now())}`);
@@ -33,42 +33,47 @@ async function loadEnvConfig(dir: string, env?: Env): Promise<EnvConfig> {
         throw new BuildDotenvError(`Config file must have a default export: ${configPath}`);
     }
 
-    const configs = (mod as { default: Configs }).default;
+    const buildDotenvConfig = (mod as { default: BuildDotenvConfig }).default;
 
-    if (configs.kind === 'multi') {
+    if (buildDotenvConfig.kind === 'multi') {
         const selectedEnv = env?.trim() ?? 'dev';
-        const selectedConfig = configs.envs[selectedEnv];
+        const selectedEnvConfig = buildDotenvConfig.envConfigs[selectedEnv];
 
         if (env === undefined) {
             logger.warn('Falling back to dev environment');
         }
 
-        if (!selectedConfig) {
+        if (!selectedEnvConfig) {
             throw new BuildDotenvError(
                 `Invalid config: Environment "${selectedEnv}" not found in config. Available: ${Object.keys(
-                    configs.envs
+                    buildDotenvConfig.envConfigs
                 ).join(', ')}`
             );
         }
 
-        return selectedConfig;
+        return selectedEnvConfig;
     }
 
     if (env) {
         logger.warn(`Single-env config does not define named environments, ignoring "${env}"`);
     }
 
-    return configs.env;
+    return buildDotenvConfig.envConfig;
 }
 
-export async function buildDotEnv(env?: Env): Promise<void> {
+export async function buildDotenv(env?: EnvName): Promise<void> {
     const dir = process.cwd();
 
-    const { product, vars, schema } = await loadEnvConfig(dir, env);
+    const { product, varsBySource, schema } = await loadEnvConfig(dir, env);
 
-    const ssmVars = await resolveSsm({ product, ssmKeys: vars.ssm });
+    const ssmVars = await resolveSsm({ product, envVars: varsBySource.ssm });
 
-    const record: EnvRecord = Object.fromEntries([...vars.envs, ...ssmVars, ...vars.derived, ...vars.product]);
+    const record: EnvRecord = Object.fromEntries([
+        ...varsBySource.envs,
+        ...ssmVars,
+        ...varsBySource.derived,
+        ...varsBySource.product,
+    ]);
 
     const result = schema.loose().safeParse(record);
 

@@ -16,8 +16,8 @@ describe('fetchSsmValues', () => {
         vi.clearAllMocks();
     });
 
-    it('returns empty array for no mappings', async () => {
-        expect(await resolveSsm({ ssmClient: client, product: 'myapp', mappings: [] })).toEqual([]);
+    it('returns empty array for no envVars', async () => {
+        expect(await resolveSsm({ ssmClient: client, product: 'myapp', envVars: [] })).toEqual([]);
     });
 
     it('fetches and returns params keyed by envKey', async () => {
@@ -29,12 +29,12 @@ describe('fetchSsmValues', () => {
             InvalidParameters: [],
         });
 
-        const mappings: EnvVar[] = [
+        const envVars: EnvVar[] = [
             ['DATABASE_URL', 'db-password'],
             ['API_KEY', 'api-key'],
         ];
 
-        const result = await resolveSsm({ ssmClient: client, product: 'myapp', mappings });
+        const result = await resolveSsm({ ssmClient: client, product: 'myapp', envVars });
 
         expect(result).toEqual([
             ['DATABASE_URL', 'secret123'],
@@ -48,15 +48,15 @@ describe('fetchSsmValues', () => {
             InvalidParameters: ['myapp-bad-param'],
         });
 
-        const mappings: EnvVar[] = [['BAD', 'bad-param']];
+        const envVars: EnvVar[] = [['BAD', 'bad-param']];
 
-        await expect(resolveSsm({ ssmClient: client, product: 'myapp', mappings })).rejects.toThrow(
+        await expect(resolveSsm({ ssmClient: client, product: 'myapp', envVars })).rejects.toThrow(
             'Invalid SSM parameters: myapp-bad-param'
         );
     });
 
     it('batches requests in groups of 10', async () => {
-        const mappings: EnvVar[] = Array.from(
+        const envVars: EnvVar[] = Array.from(
             { length: 12 },
             (_, i): EnvVar => [`KEY_${String(i)}`, `key-${String(i)}`]
         );
@@ -76,7 +76,7 @@ describe('fetchSsmValues', () => {
             InvalidParameters: [],
         });
 
-        const result = await resolveSsm({ ssmClient: client, product: 'myapp', mappings });
+        const result = await resolveSsm({ ssmClient: client, product: 'myapp', envVars });
 
         expect(sendMock).toHaveBeenCalledTimes(2);
         expect(result).toHaveLength(12);
@@ -90,9 +90,9 @@ describe('fetchSsmValues', () => {
             InvalidParameters: [],
         });
 
-        const mappings: EnvVar[] = [['MISSING', 'missing']];
+        const envVars: EnvVar[] = [['MISSING', 'missing']];
 
-        await expect(resolveSsm({ ssmClient: client, product: 'myapp', mappings })).rejects.toThrow(
+        await expect(resolveSsm({ ssmClient: client, product: 'myapp', envVars })).rejects.toThrow(
             'SSM parameter myapp-missing did not resolve a value for MISSING'
         );
     });
@@ -103,12 +103,12 @@ describe('fetchSsmValues', () => {
             InvalidParameters: [],
         });
 
-        const mappings: EnvVar[] = [
+        const envVars: EnvVar[] = [
             ['DB_PASSWORD', 'shared-secret'],
             ['CACHE_PASSWORD', 'shared-secret'],
         ];
 
-        await expect(resolveSsm({ ssmClient: client, product: 'myapp', mappings })).resolves.toEqual([
+        await expect(resolveSsm({ ssmClient: client, product: 'myapp', envVars })).resolves.toEqual([
             ['DB_PASSWORD', 'secret'],
             ['CACHE_PASSWORD', 'secret'],
         ]);
@@ -124,12 +124,12 @@ describe('fetchSsmValues', () => {
             InvalidParameters: [],
         });
 
-        const mappings: EnvVar[] = [
+        const envVars: EnvVar[] = [
             ['GOOD', 'good'],
             ['BAD2', 'no-val'],
         ];
 
-        await expect(resolveSsm({ ssmClient: client, product: 'myapp', mappings })).rejects.toThrow(
+        await expect(resolveSsm({ ssmClient: client, product: 'myapp', envVars })).rejects.toThrow(
             'SSM parameter myapp-no-val did not resolve a value for BAD2'
         );
     });
@@ -137,8 +137,8 @@ describe('fetchSsmValues', () => {
     it('throws when SSM API call fails', async () => {
         sendMock.mockRejectedValueOnce(new Error('Network error'));
 
-        const mappings: EnvVar[] = [['FOO', 'foo']];
+        const envVars: EnvVar[] = [['FOO', 'foo']];
 
-        await expect(resolveSsm({ ssmClient: client, product: 'myapp', mappings })).rejects.toThrow('Network error');
+        await expect(resolveSsm({ ssmClient: client, product: 'myapp', envVars })).rejects.toThrow('Network error');
     });
 });

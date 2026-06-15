@@ -30,7 +30,7 @@ function withCwd(files: Record<string, string>, test: () => void): void {
     }
 }
 
-describe('defineSchemaConfig', () => {
+describe('defineConfig', () => {
     it('returns parsed configs for valid multi-env input', () => {
         const schema = z.object({
             DATABASE_URL: z.string(),
@@ -50,11 +50,11 @@ describe('defineSchemaConfig', () => {
             expect(config).toEqual({
                 kind: 'multi',
                 product: 'myapp',
-                envs: {
+                envConfigs: {
                     dev: {
                         env: 'dev',
                         product: 'myapp',
-                        vars: {
+                        varsBySource: {
                             envs: [
                                 ['DATABASE_URL', 'postgres://localhost/db'],
                                 ['PORT', '3000'],
@@ -87,10 +87,10 @@ describe('defineSchemaConfig', () => {
             expect(config).toEqual({
                 kind: 'single',
                 product: 'myapp',
-                env: {
+                envConfig: {
                     env: '',
                     product: 'myapp',
-                    vars: {
+                    varsBySource: {
                         envs: [['DATABASE_URL', 'postgres://localhost/db']],
                         ssm: [],
                         derived: [['POSTGRES_UID', '1000']],
@@ -146,11 +146,11 @@ describe('defineSchemaConfig', () => {
                 expect(config).toEqual({
                     kind: 'multi',
                     product: 'myapp',
-                    envs: {
+                    envConfigs: {
                         dev: {
                             env: 'dev',
                             product: 'myapp',
-                            vars: {
+                            varsBySource: {
                                 envs: [
                                     ['DATABASE_URL', 'postgres://localhost/db'],
                                     ['PORT', '3000'],
@@ -164,7 +164,7 @@ describe('defineSchemaConfig', () => {
                         prod: {
                             env: 'prod',
                             product: 'myapp',
-                            vars: {
+                            varsBySource: {
                                 envs: [['DATABASE_URL', 'postgres://localhost/db']],
                                 ssm: [],
                                 derived: [],
@@ -213,13 +213,13 @@ describe('defineSchemaConfig', () => {
                 throw new Error('Expected multi config');
             }
 
-            const devConfig = config.envs.dev;
+            const devConfig = config.envConfigs.dev;
 
             if (!devConfig) {
                 throw new Error('Expected dev config');
             }
 
-            expect(devConfig.vars).toEqual({
+            expect(devConfig.varsBySource).toEqual({
                 envs: [],
                 ssm: [['API_KEY', 'api-key']],
                 derived: [],

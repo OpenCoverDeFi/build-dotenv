@@ -2,7 +2,7 @@
 
 import { Command } from 'commander';
 
-import { buildDotEnv } from './env.js';
+import { buildDotenv } from './env.js';
 import { logger } from './logger.js';
 
 const program = new Command();
@@ -13,7 +13,7 @@ program
     .argument('[env]', 'environment name, e.g. dev or staging')
     .action(async (env?: string) => {
         try {
-            await buildDotEnv(env);
+            await buildDotenv(env);
         } catch (error: unknown) {
             logger.error(error);
             process.exitCode = 1;

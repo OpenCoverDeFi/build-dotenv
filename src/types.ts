@@ -6,27 +6,27 @@ export type EnvValue = string;
 
 export type EnvVar = readonly [key: EnvKey, value: EnvValue];
 
-export type Env = string;
+export type EnvName = string;
 
 export type EnvRecord = Readonly<Record<EnvKey, EnvValue>>;
 
-export type TemplateFile = '.env.example' | `.env.${Env}.example`;
+export type TemplateFile = '.env.example' | `.env.${EnvName}.example`;
 
-export type Schema = {
+export type EnvSchema = {
     schema: ZodObject;
     derived?: Record<EnvKey, EnvValue>;
 };
 
-type SingleSchemaConfig = { product: string } & Schema;
+type SingleSchemaConfig = { product: string } & EnvSchema;
 
 type MultiSchemaConfig = {
     product: string;
-    envs: Record<Env, Schema>;
+    envs: Record<EnvName, EnvSchema>;
 };
 
 export type SchemaConfig = SingleSchemaConfig | MultiSchemaConfig;
 
-export type EnvVars = Readonly<{
+export type VarsBySource = Readonly<{
     envs: readonly EnvVar[];
     ssm: readonly EnvVar[];
     derived: readonly EnvVar[];
@@ -35,20 +35,20 @@ export type EnvVars = Readonly<{
 
 export type EnvConfig = Readonly<{
     product: string;
-    env: Env;
-    vars: EnvVars;
+    env: EnvName;
+    varsBySource: VarsBySource;
     schema: ZodObject;
 }>;
 
-export type Configs = Readonly<
+export type BuildDotenvConfig = Readonly<
     | {
           kind: 'single';
           product: string;
-          env: EnvConfig;
+          envConfig: EnvConfig;
       }
     | {
           kind: 'multi';
           product: string;
-          envs: Readonly<Record<Env, EnvConfig>>;
+          envConfigs: Readonly<Record<EnvName, EnvConfig>>;
       }
 >;

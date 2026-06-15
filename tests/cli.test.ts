@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { buildDotEnv } from '@/env.js';
+import { buildDotenv } from '@/env.js';
 
 const configEntry = path.join(process.cwd(), 'src/config.ts');
 
@@ -23,8 +23,8 @@ function writeFixture(dir: string): void {
         path.join(dir, 'env.config.mjs'),
         [
             `import { z } from "zod";`,
-            `import { defineSchemaConfig } from ${JSON.stringify(pathToFileURL(configEntry).href)};`,
-            `export default defineSchemaConfig({`,
+            `import { defineConfig } from ${JSON.stringify(pathToFileURL(configEntry).href)};`,
+            `export default defineConfig({`,
             `    product: "myapp",`,
             `    envs: {`,
             `        dev: { schema: z.object({ ENV_NAME: z.string() }) },`,
@@ -42,8 +42,8 @@ function readDotenv(dir: string): string {
 }
 
 describe('cli', () => {
-    // Env resolution and AWS_PROFILE checks are private to the Env class; their behavior
-    // is exercised here through the buildDotEnv entry point against on-disk fixtures.
+    // Env resolution is exercised here through the buildDotenv entry point against
+    // on-disk fixtures rather than by testing the internal helpers directly.
     describe('env resolution', () => {
         const originalCwd = process.cwd();
         const originalNodeEnv = process.env['NODE_ENV'];
@@ -68,25 +68,25 @@ describe('cli', () => {
         });
 
         it('uses CLI argument as env', async () => {
-            await buildDotEnv('staging');
+            await buildDotenv('staging');
             expect(readDotenv(dir)).toContain('ENV_NAME=staging');
         });
 
         it('ignores NODE_ENV and falls back to dev when no argument', async () => {
             process.env['NODE_ENV'] = 'staging';
-            await buildDotEnv();
+            await buildDotenv();
             expect(readDotenv(dir)).toContain('ENV_NAME=dev');
         });
 
         it('defaults to dev with warning when no argument', async () => {
             delete process.env['NODE_ENV'];
-            await buildDotEnv();
+            await buildDotenv();
             expect(readDotenv(dir)).toContain('ENV_NAME=dev');
         });
 
         it('treats empty string argument as an invalid env', async () => {
             process.env['NODE_ENV'] = 'staging';
-            await expect(buildDotEnv('')).rejects.toThrow('Environment "" not found in config');
+            await expect(buildDotenv('')).rejects.toThrow('Environment "" not found in config');
             expect(loggerMock.warn).not.toHaveBeenCalled();
         });
     });
@@ -108,9 +108,9 @@ describe('cli', () => {
             writeFileSync(
                 path.join(dir, 'env.config.mjs'),
                 [
-                    `import { defineSchemaConfig } from ${JSON.stringify(pathToFileURL(configEntry).href)};`,
+                    `import { defineConfig } from ${JSON.stringify(pathToFileURL(configEntry).href)};`,
                     `import { z } from "zod";`,
-                    `export default defineSchemaConfig({ product: "myapp", envs: { dev: { schema: z.object({ FOO: z.string() }) } } });`,
+                    `export default defineConfig({ product: "myapp", envs: { dev: { schema: z.object({ FOO: z.string() }) } } });`,
                 ].join('\n')
             );
             writeFileSync(path.join(dir, '.env.dev.example'), 'FOO=bar\n');
@@ -122,11 +122,11 @@ describe('cli', () => {
             expect(mod.default).toEqual({
                 kind: 'multi',
                 product: 'myapp',
-                envs: {
+                envConfigs: {
                     dev: {
                         env: 'dev',
                         product: 'myapp',
-                        vars: {
+                        varsBySource: {
                             envs: [['FOO', 'bar']],
                             ssm: [],
                             derived: [],
@@ -172,7 +172,7 @@ describe('cli', () => {
         it('ignores AWS_PROFILE', async () => {
             process.env['AWS_PROFILE'] = 'otherapp-dev';
 
-            await buildDotEnv('dev');
+            await buildDotenv('dev');
 
             expect(loggerMock.warn).not.toHaveBeenCalled();
         });

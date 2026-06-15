@@ -4,9 +4,9 @@ import type { EnvValue, EnvVar } from './types.js';
 
 const BATCH_SIZE = 10;
 
-async function fetchSsm(ssmClient: SSMClient, product: string, ssmKeys: readonly EnvVar[]): Promise<readonly EnvVar[]> {
-    const toSsmKey = (parameter: EnvValue): string => `${product}-${parameter}`;
-    const names = ssmKeys.map(([, parameter]) => toSsmKey(parameter));
+async function fetchSsm(ssmClient: SSMClient, product: string, envVars: readonly EnvVar[]): Promise<readonly EnvVar[]> {
+    const toSsmParamName = (parameter: EnvValue): string => `${product}-${parameter}`;
+    const names = envVars.map(([, parameter]) => toSsmParamName(parameter));
 
     const result = await ssmClient.send(new GetParametersCommand({ Names: names, WithDecryption: true }));
 
@@ -27,8 +27,8 @@ async function fetchSsm(ssmClient: SSMClient, product: string, ssmKeys: readonly
         {}
     );
 
-    return ssmKeys.map(([envKey, parameter]): EnvVar => {
-        const name = toSsmKey(parameter);
+    return envVars.map(([envKey, parameter]): EnvVar => {
+        const name = toSsmParamName(parameter);
         const value = valueByName[name];
 
         if (value == null) {
@@ -39,26 +39,24 @@ async function fetchSsm(ssmClient: SSMClient, product: string, ssmKeys: readonly
     });
 }
 
-async function batch(ssmClient: SSMClient, product: string, ssmKeys: readonly EnvVar[]): Promise<readonly EnvVar[]> {
-    const batches = Array.from({ length: Math.ceil(ssmKeys.length / BATCH_SIZE) }, (_, i) =>
-        ssmKeys.slice(i * BATCH_SIZE, (i + 1) * BATCH_SIZE)
+async function batch(ssmClient: SSMClient, product: string, envVars: readonly EnvVar[]): Promise<readonly EnvVar[]> {
+    const batches = Array.from({ length: Math.ceil(envVars.length / BATCH_SIZE) }, (_, i) =>
+        envVars.slice(i * BATCH_SIZE, (i + 1) * BATCH_SIZE)
     );
     const results = await Promise.all(batches.map((batch) => fetchSsm(ssmClient, product, batch)));
     return results.flat();
 }
 
-type ResolveSsmOptions = {
+export async function resolveSsm(options: {
     readonly ssmClient?: SSMClient;
     readonly product: string;
-} & ({ readonly ssmKeys: readonly EnvVar[] } | { readonly mappings: readonly EnvVar[] });
+    readonly envVars: readonly EnvVar[];
+}): Promise<readonly EnvVar[]> {
+    const { ssmClient = new SSMClient(), product, envVars } = options;
 
-export async function resolveSsm(options: ResolveSsmOptions): Promise<readonly EnvVar[]> {
-    const { ssmClient = new SSMClient(), product } = options;
-    const ssmKeys = 'ssmKeys' in options ? options.ssmKeys : options.mappings;
-
-    if (ssmKeys.length === 0) {
+    if (envVars.length === 0) {
         return [];
     }
 
-    return batch(ssmClient, product, ssmKeys);
+    return batch(ssmClient, product, envVars);
 }

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 
-import { buildDotEnv } from '@/env.js';
+import { buildDotenv } from '@/env.js';
 import { BuildDotenvError } from '@/errors.js';
 
 const configEntry = path.join(process.cwd(), 'src/config.ts');
@@ -32,8 +32,8 @@ vi.mock('@aws-sdk/client-ssm', () => ({
 // the bare `zod` import resolves from the project's node_modules.
 const CONFIG = [
     `import { z } from "zod";`,
-    `import { defineSchemaConfig } from ${JSON.stringify(pathToFileURL(configEntry).href)};`,
-    `export default defineSchemaConfig({`,
+    `import { defineConfig } from ${JSON.stringify(pathToFileURL(configEntry).href)};`,
+    `export default defineConfig({`,
     `    product: "myapp",`,
     `    envs: {`,
     `        foobaz: { schema: z.object({ FOO: z.string(), BAZ: z.string() }) },`,
@@ -81,7 +81,7 @@ const DEFAULT_TEMPLATES: Record<string, string> = {
     ssmstr: 'DATABASE_URL=postgres://localhost/db\nPORT=3000\n',
 };
 
-describe('buildDotEnv', () => {
+describe('buildDotenv', () => {
     const originalCwd = process.cwd();
     const originalAwsProfile = process.env['AWS_PROFILE'];
     let dir: string;
@@ -120,7 +120,7 @@ describe('buildDotEnv', () => {
     it('writes .env from env template with schema validation', async () => {
         schema('foobaz', 'FOO=bar\nBAZ=qux\n');
 
-        await buildDotEnv('foobaz');
+        await buildDotenv('foobaz');
 
         expect(dotenv()).toContain('FOO=bar');
         expect(dotenv()).toContain('BAZ=qux');
@@ -133,7 +133,7 @@ describe('buildDotEnv', () => {
             InvalidParameters: [],
         });
 
-        await buildDotEnv('ssmstr');
+        await buildDotenv('ssmstr');
 
         expect(dotenv()).toContain('DATABASE_URL=postgres://localhost/db');
         expect(dotenv()).toContain('PORT=3000');
@@ -149,7 +149,7 @@ describe('buildDotEnv', () => {
             InvalidParameters: [],
         });
 
-        await buildDotEnv('ssmkeys');
+        await buildDotenv('ssmkeys');
 
         expect(sendMock).toHaveBeenCalledTimes(1);
         expect(dotenv()).toContain('DATABASE_URL=pg://host/db');
@@ -159,7 +159,7 @@ describe('buildDotEnv', () => {
     it('throws when env is not in config', async () => {
         schema('prod', 'FOO=bar\n');
 
-        await expect(buildDotEnv('prod')).rejects.toThrow('Environment "prod" not found in config');
+        await expect(buildDotenv('prod')).rejects.toThrow('Environment "prod" not found in config');
     });
 
     it('does not fall back to .env.example for named envs', async () => {
@@ -170,8 +170,8 @@ describe('buildDotEnv', () => {
             path.join(badDir, 'env.config.mjs'),
             [
                 `import { z } from "zod";`,
-                `import { defineSchemaConfig } from ${JSON.stringify(pathToFileURL(configEntry).href)};`,
-                `export default defineSchemaConfig({`,
+                `import { defineConfig } from ${JSON.stringify(pathToFileURL(configEntry).href)};`,
+                `export default defineConfig({`,
                 `    product: "myapp",`,
                 `    envs: { foo: { schema: z.object({ FOO: z.string() }) } },`,
                 `});`,
@@ -181,7 +181,7 @@ describe('buildDotEnv', () => {
 
         try {
             process.chdir(badDir);
-            await expect(buildDotEnv('foo')).rejects.toThrow('Env template file not found: .env.foo.example');
+            await expect(buildDotenv('foo')).rejects.toThrow('Env template file not found: .env.foo.example');
         } finally {
             process.chdir(originalCwd);
             rmSync(badDir, { recursive: true, force: true });
@@ -195,8 +195,8 @@ describe('buildDotEnv', () => {
 
         try {
             process.chdir(badDir);
-            await expect(buildDotEnv('dev')).rejects.toBeInstanceOf(BuildDotenvError);
-            await expect(buildDotEnv('dev')).rejects.toThrow('Config file must have a default export');
+            await expect(buildDotenv('dev')).rejects.toBeInstanceOf(BuildDotenvError);
+            await expect(buildDotenv('dev')).rejects.toThrow('Config file must have a default export');
         } finally {
             process.chdir(dir);
             rmSync(badDir, { recursive: true, force: true });
@@ -206,13 +206,13 @@ describe('buildDotEnv', () => {
     it('throws when schema keys missing in file', async () => {
         schema('missing', 'FOO=bar\n');
 
-        await expect(buildDotEnv('missing')).rejects.toThrow('Validation failed for missing');
+        await expect(buildDotenv('missing')).rejects.toThrow('Validation failed for missing');
     });
 
     it('merges user-supplied values into .env', async () => {
         schema('derived', 'FOO=bar\n');
 
-        await buildDotEnv('derived');
+        await buildDotenv('derived');
 
         expect(dotenv()).toContain('FOO=bar');
         expect(dotenv()).toContain('POSTGRES_UID=1000');
@@ -221,25 +221,25 @@ describe('buildDotEnv', () => {
     it('allows missing optional schema keys', async () => {
         schema('optional', 'FOO=bar\n');
 
-        await expect(buildDotEnv('optional')).resolves.toBeUndefined();
+        await expect(buildDotenv('optional')).resolves.toBeUndefined();
     });
 
     it('allows missing defaulted schema keys', async () => {
         schema('defaulted', 'FOO=bar\n');
 
-        await expect(buildDotEnv('defaulted')).resolves.toBeUndefined();
+        await expect(buildDotenv('defaulted')).resolves.toBeUndefined();
     });
 
     it('throws on Zod validation failure', async () => {
         schema('coerce', 'PORT=not-a-number\n');
 
-        await expect(buildDotEnv('coerce')).rejects.toThrow('Validation failed');
+        await expect(buildDotenv('coerce')).rejects.toThrow('Validation failed');
     });
 
     it('does not call SSM when no ssm: prefixes', async () => {
         schema('foo', 'FOO=bar\n');
 
-        await buildDotEnv('foo');
+        await buildDotenv('foo');
 
         expect(sendMock).not.toHaveBeenCalled();
     });
@@ -256,7 +256,7 @@ describe('buildDotEnv', () => {
             ].join('\n')
         );
 
-        await buildDotEnv('shell');
+        await buildDotenv('shell');
 
         expect(dotenv()).toContain(
             'POSTGRES_URL=postgres://${POSTGRES_USER}:${POSTGRES_PWD}@${POSTGRES_HOST}/${POSTGRES_DB}'
@@ -266,7 +266,7 @@ describe('buildDotEnv', () => {
     it('sorts output alphabetically', async () => {
         schema('sort', 'ZEBRA=z\nALPHA=a\nMIDDLE=m\n');
 
-        await buildDotEnv('sort');
+        await buildDotenv('sort');
 
         const keys = dotenv()
             .split('\n')
@@ -278,7 +278,7 @@ describe('buildDotEnv', () => {
     it('writes empty file for no envs', async () => {
         schema('empty', '');
 
-        await buildDotEnv('empty');
+        await buildDotenv('empty');
 
         expect(dotenv()).toBe('PRODUCT=myapp\n');
     });
@@ -286,7 +286,7 @@ describe('buildDotEnv', () => {
     it('includes PRODUCT from config in output', async () => {
         schema('foo', 'FOO=bar\n');
 
-        await buildDotEnv('foo');
+        await buildDotenv('foo');
 
         expect(dotenv()).toContain('PRODUCT=myapp');
     });
@@ -294,7 +294,7 @@ describe('buildDotEnv', () => {
     it('warns when derived value overrides file key', async () => {
         schema('derivedoverride', 'FOO=original\n');
 
-        await buildDotEnv('derivedoverride');
+        await buildDotenv('derivedoverride');
 
         expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('overrides key "FOO"'));
         expect(dotenv()).toContain('FOO=overridden');
@@ -303,7 +303,7 @@ describe('buildDotEnv', () => {
     it('warns when PRODUCT key exists in env template', async () => {
         schema('productclash', 'PRODUCT=old\n');
 
-        await buildDotEnv('productclash');
+        await buildDotenv('productclash');
 
         expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('overrides key "PRODUCT"'));
         expect(dotenv()).toContain('PRODUCT=myapp');
@@ -312,7 +312,7 @@ describe('buildDotEnv', () => {
     it('writes .env with restricted permissions (0o600)', async () => {
         schema('foo', 'FOO=bar\n');
 
-        await buildDotEnv('foo');
+        await buildDotenv('foo');
 
         const mode = statSync(path.join(dir, '.env')).mode & 0o777;
         expect(mode).toBe(0o600);
@@ -324,7 +324,7 @@ describe('buildDotEnv', () => {
         writeFileSync(envPath, 'FOO=old\n', { mode: 0o644 });
         chmodSync(envPath, 0o644);
 
-        await buildDotEnv('foo');
+        await buildDotenv('foo');
 
         const mode = statSync(envPath).mode & 0o777;
         expect(mode).toBe(0o600);
@@ -333,7 +333,7 @@ describe('buildDotEnv', () => {
     it('handles values with equals signs', async () => {
         schema('equals', 'CONNECTION=host=localhost;port=5432\n');
 
-        await buildDotEnv('equals');
+        await buildDotenv('equals');
 
         expect(dotenv()).toContain('CONNECTION=host=localhost;port=5432');
     });
@@ -341,7 +341,7 @@ describe('buildDotEnv', () => {
     it('handles values with quotes', async () => {
         schema('quotes', 'MSG="hello world"\n');
 
-        await buildDotEnv('quotes');
+        await buildDotenv('quotes');
 
         expect(dotenv()).toContain('MSG=hello world');
     });
@@ -349,7 +349,7 @@ describe('buildDotEnv', () => {
     it('strips single quotes literally', async () => {
         schema('quotes', "MSG='hello world'\n");
 
-        await buildDotEnv('quotes');
+        await buildDotenv('quotes');
 
         expect(dotenv()).toContain('MSG=hello world');
     });
@@ -357,7 +357,7 @@ describe('buildDotEnv', () => {
     it('strips inline comments from unquoted values', async () => {
         schema('foo', 'FOO=bar # trailing comment\n');
 
-        await buildDotEnv('foo');
+        await buildDotenv('foo');
 
         expect(dotenv()).toContain('FOO=bar\n');
         expect(dotenv()).not.toContain('comment');
@@ -366,7 +366,7 @@ describe('buildDotEnv', () => {
     it('keeps a comment inside quotes', async () => {
         schema('quotes', 'MSG="bar # not a comment"\n');
 
-        await buildDotEnv('quotes');
+        await buildDotenv('quotes');
 
         expect(dotenv()).toContain('MSG=bar # not a comment');
     });
@@ -374,7 +374,7 @@ describe('buildDotEnv', () => {
     it('allows comments after quoted values', async () => {
         schema('quotes', 'MSG="hello world" # trailing comment\n');
 
-        await buildDotEnv('quotes');
+        await buildDotenv('quotes');
 
         expect(dotenv()).toContain('MSG=hello world');
     });
@@ -382,7 +382,7 @@ describe('buildDotEnv', () => {
     it('throws when a parsed value is multiline', async () => {
         schema('quotes', 'MSG="line1\\nline2"\n');
 
-        await expect(buildDotEnv('quotes')).rejects.toThrow(
+        await expect(buildDotenv('quotes')).rejects.toThrow(
             'Invalid env value for "MSG": multiline values are not supported'
         );
     });
@@ -390,7 +390,7 @@ describe('buildDotEnv', () => {
     it('writes surrounding whitespace without re-quoting', async () => {
         schema('quotes', 'MSG="  spaced  "\n');
 
-        await buildDotEnv('quotes');
+        await buildDotenv('quotes');
 
         expect(dotenv()).toContain('MSG=  spaced  ');
     });
@@ -398,11 +398,11 @@ describe('buildDotEnv', () => {
     it('throws through schema validation when an env line is missing a separator', async () => {
         schema('foo', 'FOO\n');
 
-        await expect(buildDotEnv('foo')).rejects.toThrow('Validation failed for foo');
+        await expect(buildDotenv('foo')).rejects.toThrow('Validation failed for foo');
     });
 });
 
-describe('buildDotEnv single-env config', () => {
+describe('buildDotenv single-env config', () => {
     const originalCwd = process.cwd();
     const originalAwsProfile = process.env['AWS_PROFILE'];
     let dir: string;
@@ -428,8 +428,8 @@ describe('buildDotEnv single-env config', () => {
             path.join(dir, 'env.config.mjs'),
             [
                 `import { z } from "zod";`,
-                `import { defineSchemaConfig } from ${JSON.stringify(pathToFileURL(configEntry).href)};`,
-                `export default defineSchemaConfig({`,
+                `import { defineConfig } from ${JSON.stringify(pathToFileURL(configEntry).href)};`,
+                `export default defineConfig({`,
                 `    product: "myapp",`,
                 `    schema: z.object({ FOO: z.string(), POSTGRES_UID: z.string().optional() }),`,
                 extra,
@@ -448,7 +448,7 @@ describe('buildDotEnv single-env config', () => {
         writeSingleConfig();
         writeFileSync(path.join(dir, '.env.example'), 'FOO=bar\n');
 
-        await buildDotEnv();
+        await buildDotenv();
 
         expect(dotenv()).toContain('FOO=bar');
         expect(dotenv()).toContain('PRODUCT=myapp');
@@ -458,7 +458,7 @@ describe('buildDotEnv single-env config', () => {
         writeSingleConfig(`    derived: { POSTGRES_UID: "1000" },`);
         writeFileSync(path.join(dir, '.env.example'), 'FOO=bar\n');
 
-        await buildDotEnv();
+        await buildDotenv();
 
         expect(dotenv()).toContain('POSTGRES_UID=1000');
     });
@@ -471,7 +471,7 @@ describe('buildDotEnv single-env config', () => {
             InvalidParameters: [],
         });
 
-        await buildDotEnv();
+        await buildDotenv();
 
         expect(sendMock).toHaveBeenCalledTimes(1);
         expect(dotenv()).toContain('FOO=secret');
@@ -481,7 +481,7 @@ describe('buildDotEnv single-env config', () => {
         writeSingleConfig();
         writeFileSync(path.join(dir, '.env.example'), 'FOO=bar\n');
 
-        await buildDotEnv('prod');
+        await buildDotenv('prod');
 
         expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('does not define named environments'));
         expect(dotenv()).toContain('FOO=bar');

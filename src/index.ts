@@ -1,4 +1,4 @@
-export { defineConfig as defineSchemaConfig } from './config.js';
+export { defineConfig } from './config.js';
 
 export { BuildDotenvError } from './errors.js';
 
