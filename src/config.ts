@@ -6,29 +6,9 @@ import { z } from 'zod';
 
 import { BuildDotenvError } from './errors.js';
 import { logger } from './logger.js';
-import type {
-    Configs,
-    EnvKey,
-    EnvTemplateFilePath,
-    EnvVar,
-    Schema,
-    SchemaConfig,
-    EnvVars,
-    EnvConfig,
-} from './types.js';
+import type { Configs, EnvKey, TemplateFile, EnvVar, Schema, SchemaConfig, EnvVars, EnvConfig } from './types.js';
 
-const productSchema = z.string().regex(/^[a-z0-9]+$/, {
-    message: 'Invalid product name (must be lowercase alphanumeric)',
-});
-
-const schemaDefSchema = z
-    .object({
-        schema: z.instanceof(z.ZodObject),
-        derived: z.record(z.string(), z.string()).default({}),
-    })
-    .strict();
-
-function readVars(templateFilePath: EnvTemplateFilePath): readonly EnvVar[] {
+function readVars(templateFilePath: TemplateFile): readonly EnvVar[] {
     try {
         return Object.entries(parse(readFileSync(path.join(process.cwd(), templateFilePath), 'utf8')));
     } catch (error) {
@@ -50,7 +30,7 @@ function makeSchemaConfigEntry({
 }: {
     product: string;
     env: string;
-    templateFilePath: EnvTemplateFilePath;
+    templateFilePath: TemplateFile;
     schemaDef: Required<Schema>;
 }): EnvConfig {
     const templateKeys = readVars(templateFilePath);
@@ -90,7 +70,11 @@ function makeSchemaConfigEntry({
     };
 }
 
-const singleSchemaConfigSchema = z
+const productSchema = z.string().regex(/^[a-z0-9]+$/, {
+    message: 'Invalid product name (must be lowercase alphanumeric)',
+});
+
+const singleConfigSchema = z
     .object({
         product: productSchema,
         schema: z.instanceof(z.ZodObject),
@@ -114,7 +98,14 @@ const singleSchemaConfigSchema = z
         })
     );
 
-const multiSchemaConfigSchema = z
+const schemaDefSchema = z
+    .object({
+        schema: z.instanceof(z.ZodObject),
+        derived: z.record(z.string(), z.string()).default({}),
+    })
+    .strict();
+
+const multiConfigSchema = z
     .object({
         product: productSchema,
         envs: z.record(z.string(), schemaDefSchema).refine((envs) => Object.keys(envs).length > 0, {
@@ -144,10 +135,10 @@ const multiSchemaConfigSchema = z
         };
     });
 
-const schemaConfigSchema = z.union([multiSchemaConfigSchema, singleSchemaConfigSchema]);
+const configSchema = z.union([multiConfigSchema, singleConfigSchema]);
 
-export function defineSchemaConfig(config: SchemaConfig): Configs {
-    const configs = schemaConfigSchema.safeParse(config);
+export function defineConfig(config: SchemaConfig): Configs {
+    const configs = configSchema.safeParse(config);
 
     if (!configs.success) {
         throw new BuildDotenvError(`Invalid config: ${configs.error.issues[0]?.message ?? 'Invalid schema config'}`);

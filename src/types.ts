@@ -10,18 +10,16 @@ export type Env = string;
 
 export type EnvRecord = Readonly<Record<EnvKey, EnvValue>>;
 
-export type EnvTemplateFilePath = '.env.example' | `.env.${Env}.example`;
-
-export const SSM_PREFIX = 'ssm:';
+export type TemplateFile = '.env.example' | `.env.${Env}.example`;
 
 export type Schema = {
     schema: ZodObject;
     derived?: Record<EnvKey, EnvValue>;
 };
 
-export type SingleSchemaConfig = { product: string } & Schema;
+type SingleSchemaConfig = { product: string } & Schema;
 
-export type MultiSchemaConfig = {
+type MultiSchemaConfig = {
     product: string;
     envs: Record<Env, Schema>;
 };

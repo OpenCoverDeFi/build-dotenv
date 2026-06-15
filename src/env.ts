@@ -24,7 +24,7 @@ async function writeEnv(dir: string, record: EnvRecord): Promise<void> {
     logger.info(`.env created ${dir}`);
 }
 
-async function loadConfig(dir: string, env?: Env): Promise<EnvConfig> {
+async function loadEnvConfig(dir: string, env?: Env): Promise<EnvConfig> {
     const configPath = path.resolve(dir, 'env.config.mjs');
 
     const mod: unknown = await import(`${pathToFileURL(configPath).href}?updated=${String(Date.now())}`);
@@ -64,7 +64,7 @@ async function loadConfig(dir: string, env?: Env): Promise<EnvConfig> {
 export async function buildDotEnv(env?: Env): Promise<void> {
     const dir = process.cwd();
 
-    const { product, vars, schema } = await loadConfig(dir, env);
+    const { product, vars, schema } = await loadEnvConfig(dir, env);
 
     const ssmVars = await resolveSsm({ product, ssmKeys: vars.ssm });
 

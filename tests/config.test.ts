@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { z } from 'zod';
 
-import { defineSchemaConfig } from '@/config.js';
+import { defineConfig } from '@/config.js';
 
 function withCwd(files: Record<string, string>, test: () => void): void {
     const originalCwd = process.cwd();
@@ -38,7 +38,7 @@ describe('defineSchemaConfig', () => {
         });
 
         withCwd({ '.env.dev.example': 'DATABASE_URL=postgres://localhost/db\nPORT=3000\n' }, () => {
-            const config = defineSchemaConfig({
+            const config = defineConfig({
                 product: 'myapp',
                 envs: {
                     dev: {
@@ -76,7 +76,7 @@ describe('defineSchemaConfig', () => {
         });
 
         withCwd({ '.env.example': 'DATABASE_URL=postgres://localhost/db\n' }, () => {
-            const config = defineSchemaConfig({
+            const config = defineConfig({
                 product: 'myapp',
                 schema,
                 derived: {
@@ -104,7 +104,7 @@ describe('defineSchemaConfig', () => {
 
     it('throws on invalid product name', () => {
         expect(() =>
-            defineSchemaConfig({
+            defineConfig({
                 product: 'My App',
                 envs: {},
             })
@@ -113,7 +113,7 @@ describe('defineSchemaConfig', () => {
 
     it('throws on product name with hyphens', () => {
         expect(() =>
-            defineSchemaConfig({
+            defineConfig({
                 product: 'my-app',
                 envs: {},
             })
@@ -135,7 +135,7 @@ describe('defineSchemaConfig', () => {
                 '.env.prod.example': 'DATABASE_URL=postgres://localhost/db\n',
             },
             () => {
-                const config = defineSchemaConfig({
+                const config = defineConfig({
                     product: 'myapp',
                     envs: {
                         dev: { schema },
@@ -185,7 +185,7 @@ describe('defineSchemaConfig', () => {
 
         withCwd({ '.env.dev.example': 'DATABASE_URL=postgres://localhost/db\n' }, () => {
             expect(() =>
-                defineSchemaConfig({
+                defineConfig({
                     product: 'myapp',
                     envs: {
                         dev: { schema },
@@ -202,7 +202,7 @@ describe('defineSchemaConfig', () => {
         });
 
         withCwd({ '.env.dev.example': 'API_KEY=ssm:api-key\n' }, () => {
-            const config = defineSchemaConfig({
+            const config = defineConfig({
                 product: 'myapp',
                 envs: {
                     dev: { schema },
@@ -234,7 +234,7 @@ describe('defineSchemaConfig', () => {
         });
 
         expect(() =>
-            defineSchemaConfig({
+            defineConfig({
                 product: 'myapp',
                 schema,
                 envs: {
@@ -246,7 +246,7 @@ describe('defineSchemaConfig', () => {
 
     it('throws when top-level derived is provided without schema', () => {
         expect(() =>
-            defineSchemaConfig({
+            defineConfig({
                 product: 'myapp',
                 derived: {
                     POSTGRES_UID: '1000',
