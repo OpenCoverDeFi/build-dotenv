@@ -1,10 +1,12 @@
 import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { parse } from 'dotenv';
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 
-import { buildDotenv } from '@/env.js';
+import { buildDotenv, writeEnv } from '@/env.js';
 import { BuildDotenvError } from '@/errors.js';
+import { type VarsBySource } from '@/types.js';
 
 const configEntry = path.join(process.cwd(), 'src/config.ts');
 
@@ -83,7 +85,6 @@ const DEFAULT_TEMPLATES: Record<string, string> = {
 
 describe('buildDotenv', () => {
     const originalCwd = process.cwd();
-    const originalAwsProfile = process.env['AWS_PROFILE'];
     let dir: string;
 
     beforeAll(() => {
@@ -97,9 +98,6 @@ describe('buildDotenv', () => {
 
     afterAll(() => {
         process.chdir(originalCwd);
-
-        if (originalAwsProfile === undefined) delete process.env['AWS_PROFILE'];
-        else process.env['AWS_PROFILE'] = originalAwsProfile;
 
         rmSync(dir, { recursive: true, force: true });
     });
@@ -216,6 +214,19 @@ describe('buildDotenv', () => {
 
         expect(dotenv()).toContain('FOO=bar');
         expect(dotenv()).toContain('POSTGRES_UID=1000');
+    });
+
+    it('writes derived variables last so they can reference earlier ones', async () => {
+        schema('derived', 'FOO=bar\n');
+
+        await buildDotenv('derived');
+
+        const keys = dotenv()
+            .split('\n')
+            .filter((l) => l.includes('='))
+            .map((l) => l.split('=')[0]);
+        // FOO (file) and PRODUCT (injected) are sorted; the derived POSTGRES_UID trails them.
+        expect(keys).toEqual(['FOO', 'PRODUCT', 'POSTGRES_UID']);
     });
 
     it('allows missing optional schema keys', async () => {
@@ -368,7 +379,8 @@ describe('buildDotenv', () => {
 
         await buildDotenv('quotes');
 
-        expect(dotenv()).toContain('MSG=bar # not a comment');
+        // The `#` must be quoted on output, otherwise re-parsing would strip it as a comment.
+        expect(parse(dotenv())['MSG']).toBe('bar # not a comment');
     });
 
     it('allows comments after quoted values', async () => {
@@ -387,12 +399,14 @@ describe('buildDotenv', () => {
         );
     });
 
-    it('writes surrounding whitespace without re-quoting', async () => {
+    it('quotes surrounding whitespace so it survives a round-trip', async () => {
         schema('quotes', 'MSG="  spaced  "\n');
 
         await buildDotenv('quotes');
 
-        expect(dotenv()).toContain('MSG=  spaced  ');
+        // Unquoted, dotenv would trim the padding; quoting preserves it exactly.
+        expect(dotenv()).toContain("MSG='  spaced  '");
+        expect(parse(dotenv())['MSG']).toBe('  spaced  ');
     });
 
     it('throws through schema validation when an env line is missing a separator', async () => {
@@ -485,5 +499,104 @@ describe('buildDotenv single-env config', () => {
 
         expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('does not define named environments'));
         expect(dotenv()).toContain('FOO=bar');
+    });
+});
+
+function asVars(record: Record<string, string>): VarsBySource {
+    return { envs: Object.entries(record), ssm: [], derived: [], product: [] };
+}
+
+describe('writeEnv round-trip', () => {
+    const originalCwd = process.cwd();
+    let dir: string;
+
+    beforeEach(() => {
+        dir = mkdtempSync(path.join(originalCwd, 'tmp-roundtrip-'));
+    });
+
+    afterEach(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
+
+    async function roundTrip(record: Record<string, string>): Promise<Record<string, string>> {
+        await writeEnv(dir, asVars(record));
+
+        return parse(readFileSync(path.join(dir, '.env'), 'utf8'));
+    }
+
+    // Every value here must come back out of dotenv.parse byte-for-byte identical.
+    const VALUES: ReadonlyArray<readonly [name: string, value: string]> = [
+        ['plain', 'simpleValue123'],
+        ['empty', ''],
+        ['internal spaces', 'hello world'],
+        ['leading/trailing spaces', '  padded  '],
+        ['only spaces', '   '],
+        ['tab', 'a\tb'],
+        ['hash mid', 'value # not a comment'],
+        ['hash leading', '#starts-with-hash'],
+        ['hash no space', 'a#b'],
+        ['exclamation', '!bang!'],
+        ['dollar and braces', 'postgres://${USER}:${PWD}@host/db'],
+        ['shell specials', '!@#$%^&*()_+-={}[]|;:,.<>?/~'],
+        ['equals', 'host=localhost;port=5432'],
+        ['url', 'postgres://user:pass@localhost:5432/db'],
+        ['single quote', "it's a value"],
+        ['double quote', 'say "hello"'],
+        ['single and double', `mix 'a' and "b"`],
+        ['backtick', 'a `tick` b'],
+        ['single quote and double quote at edges', `'wrapped'`],
+        ['double-quote wrapped', '"wrapped"'],
+        ['backslash', String.raw`a\b`],
+        ['literal backslash-n (not a newline)', String.raw`a\nb`],
+        ['literal backslash-t', String.raw`a\tb`],
+        ['trailing backslash', 'ends\\'],
+        ['kitchen sink', String.raw`  a='b' "c" #d $e \f !g;h=i  `],
+    ];
+
+    it.each(VALUES)('round-trips value: %s', async (_name, value) => {
+        const result = await roundTrip({ KEY: value });
+
+        expect(result['KEY']).toBe(value);
+    });
+
+    it('round-trips many keys at once regardless of sort order', async () => {
+        const record = {
+            ZEBRA: 'last alphabetically',
+            ALPHA: "first with 'quotes'",
+            MIDDLE: 'has = and # and spaces',
+            EMPTY: '',
+        };
+
+        expect(await roundTrip(record)).toEqual(record);
+    });
+
+    it('throws on values containing both a single quote and a backtick', async () => {
+        await expect(writeEnv(dir, asVars({ KEY: "can't use `either`" }))).rejects.toThrow(BuildDotenvError);
+        await expect(writeEnv(dir, asVars({ KEY: "can't use `either`" }))).rejects.toThrow(
+            'both a single quote and a backtick'
+        );
+    });
+
+    it('still rejects multiline values', async () => {
+        await expect(writeEnv(dir, asVars({ KEY: 'line1\nline2' }))).rejects.toThrow(
+            'multiline values are not supported'
+        );
+    });
+
+    it('writes derived vars last, in declaration order, after the sorted plain vars', async () => {
+        await writeEnv(dir, {
+            envs: Object.entries({ ZEBRA: 'z', ALPHA: 'a' }),
+            ssm: [],
+            derived: Object.entries({ D_SECOND: '${ALPHA}-2', D_FIRST: '1' }),
+            product: Object.entries({ PRODUCT: 'myapp' }),
+        });
+
+        const keys = readFileSync(path.join(dir, '.env'), 'utf8')
+            .split('\n')
+            .filter((l) => l.includes('='))
+            .map((l) => l.split('=')[0]);
+        // Plain vars (ALPHA, PRODUCT, ZEBRA) are sorted; derived vars trail them in
+        // declaration order (D_SECOND before D_FIRST), not alphabetically.
+        expect(keys).toEqual(['ALPHA', 'PRODUCT', 'ZEBRA', 'D_SECOND', 'D_FIRST']);
     });
 });

@@ -2,7 +2,6 @@
   "compilerOptions": {
     "target": "es2024",
     "module": "nodenext",
-    "noUncheckedIndexedAccess": true,
     "noEmit": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,

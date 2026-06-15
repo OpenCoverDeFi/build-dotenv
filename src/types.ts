@@ -8,8 +8,6 @@ export type EnvVar = readonly [key: EnvKey, value: EnvValue];
 
 export type EnvName = string;
 
-export type EnvRecord = Readonly<Record<EnvKey, EnvValue>>;
-
 export type TemplateFile = '.env.example' | `.env.${EnvName}.example`;
 
 export type EnvSchema = {
@@ -49,6 +47,6 @@ export type BuildDotenvConfig = Readonly<
     | {
           kind: 'multi';
           product: string;
-          envConfigs: Readonly<Record<EnvName, EnvConfig>>;
+          envConfigs: Readonly<Partial<Record<EnvName, EnvConfig>>>;
       }
 >;

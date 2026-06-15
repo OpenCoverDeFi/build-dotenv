@@ -16,7 +16,7 @@ async function fetchSsm(ssmClient: SSMClient, product: string, envVars: readonly
         throw new BuildDotenvError(`Invalid SSM parameters: ${invalid.join(', ')}`);
     }
 
-    const valueByName = (result.Parameters ?? []).reduce<Record<string, EnvValue>>(
+    const valueByName = (result.Parameters ?? []).reduce<Partial<Record<string, EnvValue>>>(
         (acc, { Name: name, Value: value }) => {
             if (name && value != null) {
                 return { ...acc, [name]: value };

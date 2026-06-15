@@ -5,18 +5,54 @@ import { pathToFileURL } from 'node:url';
 import { logger } from './logger.js';
 import { BuildDotenvError } from './errors.js';
 import { resolveSsm } from './ssm.js';
-import { type EnvName, type EnvRecord, type BuildDotenvConfig, type EnvConfig } from './types.js';
+import {
+    type EnvName,
+    type EnvKey,
+    type EnvValue,
+    type VarsBySource,
+    type BuildDotenvConfig,
+    type EnvConfig,
+} from './types.js';
 
-async function writeEnv(dir: string, record: EnvRecord): Promise<void> {
+// Encode a value so it round-trips through `dotenv.parse`. We only ever wrap in single
+// quotes or backticks, both of which dotenv treats as fully literal (double quotes are
+// avoided because dotenv expands `\n`/`\r` inside them and offers no way to escape `"`).
+// A value is left bare only when it round-trips unquoted: no surrounding whitespace and
+// none of the characters dotenv treats specially (`#` comment, the quote characters, or a
+// backslash). The one value we cannot represent is one containing both a single quote and
+// a backtick, since neither literal quote style can wrap it.
+function encodeValue(key: EnvKey, value: EnvValue): string {
+    if (/[\n\r]/.test(value)) {
+        throw new BuildDotenvError(`Invalid env value for "${key}": multiline values are not supported`);
+    }
+
+    if (!/^\s|\s$|[#"'`\\]/.test(value)) {
+        return value;
+    }
+
+    if (!value.includes("'")) {
+        return `'${value}'`;
+    }
+
+    if (!value.includes('`')) {
+        return `\`${value}\``;
+    }
+
+    throw new BuildDotenvError(
+        `Invalid env value for "${key}": values containing both a single quote and a backtick cannot be encoded`
+    );
+}
+
+export async function writeEnv(dir: string, varsBySource: VarsBySource): Promise<void> {
     const envPath = path.join(dir, '.env');
-    const sortedRecord = Object.fromEntries(Object.entries(record).toSorted(([a], [b]) => a.localeCompare(b)));
-    const lines = Object.entries(sortedRecord).map(([key, value]) => {
-        if (/[\n\r]/.test(value)) {
-            throw new BuildDotenvError(`Invalid env value for "${key}": multiline values are not supported`);
-        }
 
-        return `${key}=${value}`;
-    });
+    // Sorted alphabetically. Derived vars come last in declaration order so their values can
+    // reference any earlier variable when a shell expands the file.
+    const plain = Object.entries(
+        Object.fromEntries([...varsBySource.envs, ...varsBySource.ssm, ...varsBySource.product])
+    ).toSorted(([a], [b]) => a.localeCompare(b));
+
+    const lines = [...plain, ...varsBySource.derived].map(([key, value]) => `${key}=${encodeValue(key, value)}`);
 
     await writeFile(envPath, lines.length > 0 ? `${lines.join('\n')}\n` : '');
     await chmod(envPath, 0o600);
@@ -67,15 +103,18 @@ export async function buildDotenv(env?: EnvName): Promise<void> {
     const { product, varsBySource, schema } = await loadEnvConfig(dir, env);
 
     const ssmVars = await resolveSsm({ product, envVars: varsBySource.ssm });
+    const resolvedVars: VarsBySource = { ...varsBySource, ssm: ssmVars };
 
-    const record: EnvRecord = Object.fromEntries([
-        ...varsBySource.envs,
-        ...ssmVars,
-        ...varsBySource.derived,
-        ...varsBySource.product,
-    ]);
-
-    const result = schema.loose().safeParse(record);
+    const result = schema
+        .loose()
+        .safeParse(
+            Object.fromEntries([
+                ...resolvedVars.envs,
+                ...resolvedVars.ssm,
+                ...resolvedVars.derived,
+                ...resolvedVars.product,
+            ])
+        );
 
     if (!result.success) {
         const detail = result.error.issues.map((issue) => `  ${issue.path.join('.')}: ${issue.message}`).join('\n');
@@ -83,5 +122,5 @@ export async function buildDotenv(env?: EnvName): Promise<void> {
         throw new BuildDotenvError(`Validation failed for ${env ?? 'dev'}:\n${detail}`);
     }
 
-    await writeEnv(dir, record);
+    await writeEnv(dir, resolvedVars);
 }
