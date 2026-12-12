@@ -4,7 +4,7 @@
 
 # Dependency directories
 node_modules
-yarn-error.log*
+.pnpm-store
 
 # Test directories
 coverage
@@ -20,8 +20,3 @@ dist
 
 # macOS folder attributes
 .DS_Store
-
-# pnpm 
-.pnpm-store
-yarn.lock
-package-lock.json

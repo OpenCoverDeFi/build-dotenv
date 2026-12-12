@@ -2,6 +2,11 @@
   "name": "@OpenCoverDeFi/build-dotenv",
   "version": "0.0.1-alpha.7",
   "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "build-dotenv": "./dist/cli.js"
+  },
   "description": "Builds a .env file from a checked-in template and AWS SSM parameters, and checks it against a Zod schema.",
   "author": {
     "name": "OpenCover",
@@ -13,11 +18,6 @@
     "url": "git+https://github.com/OpenCoverDeFi/build-dotenv.git"
   },
   "license": "UNLICENSED",
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
-  "bin": {
-    "build-dotenv": "./dist/cli.js"
-  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "lint": "eslint --max-warnings=0 . && prettier --check .",
@@ -29,10 +29,6 @@
     "prepare": "husky",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage"
-  },
-  "engines": {
-    "node": ">=24",
-    "pnpm": ">=11.8.0"
   },
   "files": [
     "dist"
@@ -61,8 +57,9 @@
     "vitest": "5.1.2",
     "zod": "4.6.7"
   },
-  "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
+  "engines": {
+    "node": ">=24",
+    "pnpm": ">=11.8.0"
   },
   "lint-staged": {
     "**/*.{ts,tsx,js,jsx,mjs,cjs}": [
@@ -71,6 +68,9 @@
     ],
     "*.{json,yml,yaml,md}": "prettier --cache --write",
     ".prettierrc": "prettier --cache --write"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
   },
   "packageManager": "pnpm@12.24.0+sha512.5f90f50a48aa40f01dc43bd3acb528922fd899d3b909015fdb23af73bb31c578f29ceb29be9a4d6f0146adb34206aac332796043cc5024b815ef76288cbac767"
 }
