@@ -24,29 +24,29 @@ type MultiSchemaConfig = {
 
 export type SchemaConfig = SingleSchemaConfig | MultiSchemaConfig;
 
-export type VarsBySource = Readonly<{
-    envs: readonly EnvVar[];
+export type EnvVars = Readonly<{
+    plain: readonly EnvVar[];
     ssm: readonly EnvVar[];
     derived: readonly EnvVar[];
     product: readonly EnvVar[];
 }>;
 
-export type EnvConfig = Readonly<{
+export type Env = Readonly<{
     product: string;
     env: EnvName;
-    varsBySource: VarsBySource;
+    envVars: EnvVars;
     schema: ZodObject;
 }>;
 
-export type BuildDotenvConfig = Readonly<
+export type BuildDotenv = Readonly<
     | {
           kind: 'single';
           product: string;
-          envConfig: EnvConfig;
+          env: Env;
       }
     | {
           kind: 'multi';
           product: string;
-          envConfigs: Readonly<Partial<Record<EnvName, EnvConfig>>>;
+          env: Readonly<Partial<Record<EnvName, Env>>>;
       }
 >;

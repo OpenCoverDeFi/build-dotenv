@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } 
 
 import { buildDotenv, writeEnv } from '@/env.js';
 import { BuildDotenvError } from '@/errors.js';
-import { type VarsBySource } from '@/types.js';
+import { type EnvVars } from '@/types.js';
 
 const configEntry = path.join(process.cwd(), 'src/config.ts');
 
@@ -128,8 +128,8 @@ describe('buildDotenv', () => {
 
         await buildDotenv('foobaz');
 
-        expect(dotenv()).toContain('FOO=bar');
-        expect(dotenv()).toContain('BAZ=qux');
+        expect(dotenv()).toContain("FOO='bar'");
+        expect(dotenv()).toContain("BAZ='qux'");
     });
 
     it('resolves SSM refs and writes .env', async () => {
@@ -141,8 +141,8 @@ describe('buildDotenv', () => {
 
         await buildDotenv('ssmstr');
 
-        expect(dotenv()).toContain('DATABASE_URL=postgres://localhost/db');
-        expect(dotenv()).toContain('PORT=3000');
+        expect(dotenv()).toContain("DATABASE_URL='postgres://localhost/db'");
+        expect(dotenv()).toContain("PORT='3000'");
     });
 
     it('calls SSM with correct parameter names', async () => {
@@ -158,8 +158,8 @@ describe('buildDotenv', () => {
         await buildDotenv('ssmkeys');
 
         expect(sendMock).toHaveBeenCalledTimes(1);
-        expect(dotenv()).toContain('DATABASE_URL=pg://host/db');
-        expect(dotenv()).toContain('API_KEY=secret');
+        expect(dotenv()).toContain("DATABASE_URL='pg://host/db'");
+        expect(dotenv()).toContain("API_KEY='secret'");
     });
 
     it('throws when env is not in config', async () => {
@@ -220,8 +220,8 @@ describe('buildDotenv', () => {
 
         await buildDotenv('derived');
 
-        expect(dotenv()).toContain('FOO=bar');
-        expect(dotenv()).toContain('POSTGRES_UID=1000');
+        expect(dotenv()).toContain("FOO='bar'");
+        expect(dotenv()).toContain("POSTGRES_UID='1000'");
     });
 
     it('writes derived variables last so they can reference earlier ones', async () => {
@@ -278,7 +278,7 @@ describe('buildDotenv', () => {
         await buildDotenv('shell');
 
         expect(dotenv()).toContain(
-            'POSTGRES_URL=postgres://${POSTGRES_USER}:${POSTGRES_PWD}@${POSTGRES_HOST}/${POSTGRES_DB}'
+            "POSTGRES_URL='postgres://${POSTGRES_USER}:${POSTGRES_PWD}@${POSTGRES_HOST}/${POSTGRES_DB}'"
         );
     });
 
@@ -299,7 +299,7 @@ describe('buildDotenv', () => {
 
         await buildDotenv('empty');
 
-        expect(dotenv()).toBe('PRODUCT=myapp\n');
+        expect(dotenv()).toBe("PRODUCT='myapp'\n");
     });
 
     it('includes PRODUCT from config in output', async () => {
@@ -307,7 +307,7 @@ describe('buildDotenv', () => {
 
         await buildDotenv('foo');
 
-        expect(dotenv()).toContain('PRODUCT=myapp');
+        expect(dotenv()).toContain("PRODUCT='myapp'");
     });
 
     it('warns when derived value overrides file key', async () => {
@@ -316,7 +316,7 @@ describe('buildDotenv', () => {
         await buildDotenv('derivedoverride');
 
         expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('overrides key "FOO"'));
-        expect(dotenv()).toContain('FOO=overridden');
+        expect(dotenv()).toContain("FOO='overridden'");
     });
 
     it('warns when PRODUCT key exists in env template', async () => {
@@ -325,7 +325,7 @@ describe('buildDotenv', () => {
         await buildDotenv('productclash');
 
         expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('overrides key "PRODUCT"'));
-        expect(dotenv()).toContain('PRODUCT=myapp');
+        expect(dotenv()).toContain("PRODUCT='myapp'");
     });
 
     it('writes .env with restricted permissions (0o600)', async () => {
@@ -334,7 +334,7 @@ describe('buildDotenv', () => {
         await buildDotenv('foo');
 
         const mode = statSync(path.join(process.cwd(), '.env')).mode & 0o777;
-        expect(mode).toBe(0o600);
+        expect(mode).toBe(0o400);
     });
 
     it('tightens permissions on an existing .env file', async () => {
@@ -346,7 +346,7 @@ describe('buildDotenv', () => {
         await buildDotenv('foo');
 
         const mode = statSync(envPath).mode & 0o777;
-        expect(mode).toBe(0o600);
+        expect(mode).toBe(0o400);
     });
 
     it('handles values with equals signs', async () => {
@@ -354,7 +354,7 @@ describe('buildDotenv', () => {
 
         await buildDotenv('equals');
 
-        expect(dotenv()).toContain('CONNECTION=host=localhost;port=5432');
+        expect(dotenv()).toContain("CONNECTION='host=localhost;port=5432'");
     });
 
     it('handles values with quotes', async () => {
@@ -362,7 +362,7 @@ describe('buildDotenv', () => {
 
         await buildDotenv('quotes');
 
-        expect(dotenv()).toContain('MSG=hello world');
+        expect(dotenv()).toContain("MSG='hello world'");
     });
 
     it('strips single quotes literally', async () => {
@@ -370,7 +370,7 @@ describe('buildDotenv', () => {
 
         await buildDotenv('quotes');
 
-        expect(dotenv()).toContain('MSG=hello world');
+        expect(dotenv()).toContain("MSG='hello world'");
     });
 
     it('strips inline comments from unquoted values', async () => {
@@ -378,7 +378,7 @@ describe('buildDotenv', () => {
 
         await buildDotenv('foo');
 
-        expect(dotenv()).toContain('FOO=bar\n');
+        expect(dotenv()).toContain("FOO='bar'\n");
         expect(dotenv()).not.toContain('comment');
     });
 
@@ -396,15 +396,15 @@ describe('buildDotenv', () => {
 
         await buildDotenv('quotes');
 
-        expect(dotenv()).toContain('MSG=hello world');
+        expect(dotenv()).toContain("MSG='hello world'");
     });
 
-    it('throws when a parsed value is multiline', async () => {
+    it('writes parsed multiline values', async () => {
         schema('quotes', 'MSG="line1\\nline2"\n');
 
-        await expect(buildDotenv('quotes')).rejects.toThrow(
-            'Invalid env value for "MSG": multiline values are not supported'
-        );
+        await buildDotenv('quotes');
+
+        expect(dotenv()).toContain("MSG='line1\nline2'");
     });
 
     it('quotes surrounding whitespace so it survives a round-trip', async () => {
@@ -472,8 +472,8 @@ describe('buildDotenv single-env config', () => {
 
         await buildDotenv();
 
-        expect(dotenv()).toContain('FOO=bar');
-        expect(dotenv()).toContain('PRODUCT=myapp');
+        expect(dotenv()).toContain("FOO='bar'");
+        expect(dotenv()).toContain("PRODUCT='myapp'");
     });
 
     it('merges top-level derived values', async () => {
@@ -482,7 +482,7 @@ describe('buildDotenv single-env config', () => {
 
         await buildDotenv();
 
-        expect(dotenv()).toContain('POSTGRES_UID=1000');
+        expect(dotenv()).toContain("POSTGRES_UID='1000'");
     });
 
     it('resolves SSM refs with product prefix', async () => {
@@ -496,7 +496,7 @@ describe('buildDotenv single-env config', () => {
         await buildDotenv();
 
         expect(sendMock).toHaveBeenCalledTimes(1);
-        expect(dotenv()).toContain('FOO=secret');
+        expect(dotenv()).toContain("FOO='secret'");
     });
 
     it('warns and ignores env arguments', async () => {
@@ -506,12 +506,12 @@ describe('buildDotenv single-env config', () => {
         await buildDotenv('prod');
 
         expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('does not define named environments'));
-        expect(dotenv()).toContain('FOO=bar');
+        expect(dotenv()).toContain("FOO='bar'");
     });
 });
 
-function asVars(record: Record<string, string>): VarsBySource {
-    return { envs: Object.entries(record), ssm: [], derived: [], product: [] };
+function asVars(record: Record<string, string>): EnvVars {
+    return { plain: Object.entries(record), ssm: [], derived: [], product: [] };
 }
 
 describe('writeEnv round-trip', () => {
@@ -548,17 +548,13 @@ describe('writeEnv round-trip', () => {
         ['shell specials', '!@#$%^&*()_+-={}[]|;:,.<>?/~'],
         ['equals', 'host=localhost;port=5432'],
         ['url', 'postgres://user:pass@localhost:5432/db'],
-        ['single quote', "it's a value"],
         ['double quote', 'say "hello"'],
-        ['single and double', `mix 'a' and "b"`],
         ['backtick', 'a `tick` b'],
-        ['single quote and double quote at edges', `'wrapped'`],
         ['double-quote wrapped', '"wrapped"'],
         ['backslash', String.raw`a\b`],
         ['literal backslash-n (not a newline)', String.raw`a\nb`],
         ['literal backslash-t', String.raw`a\tb`],
         ['trailing backslash', 'ends\\'],
-        ['kitchen sink', String.raw`  a='b' "c" #d $e \f !g;h=i  `],
     ];
 
     it.each(VALUES)('round-trips value: %s', async (_name, value) => {
@@ -570,7 +566,7 @@ describe('writeEnv round-trip', () => {
     it('round-trips many keys at once regardless of sort order', async () => {
         const record = {
             ZEBRA: 'last alphabetically',
-            ALPHA: "first with 'quotes'",
+            ALPHA: 'first with quotes',
             MIDDLE: 'has = and # and spaces',
             EMPTY: '',
         };
@@ -578,22 +574,21 @@ describe('writeEnv round-trip', () => {
         expect(await roundTrip(record)).toEqual(record);
     });
 
-    it('throws on values containing both a single quote and a backtick', async () => {
-        await expect(writeEnv(dir, asVars({ KEY: "can't use `either`" }))).rejects.toThrow(BuildDotenvError);
-        await expect(writeEnv(dir, asVars({ KEY: "can't use `either`" }))).rejects.toThrow(
-            'both a single quote and a backtick'
+    it('throws when values contain a single quote', async () => {
+        await expect(writeEnv(dir, asVars({ KEY: "can't use either" }))).rejects.toThrow(
+            'Env value for "KEY" contains a single quote'
         );
     });
 
-    it('still rejects multiline values', async () => {
-        await expect(writeEnv(dir, asVars({ KEY: 'line1\nline2' }))).rejects.toThrow(
-            'multiline values are not supported'
-        );
+    it('writes multiline values without validation', async () => {
+        await writeEnv(dir, asVars({ KEY: 'line1\nline2' }));
+
+        expect(readFileSync(path.join(dir, '.env'), 'utf8')).toContain("KEY='line1\nline2'");
     });
 
     it('writes derived vars last, in declaration order, after the sorted plain vars', async () => {
         await writeEnv(dir, {
-            envs: Object.entries({ ZEBRA: 'z', ALPHA: 'a' }),
+            plain: Object.entries({ ZEBRA: 'z', ALPHA: 'a' }),
             ssm: [],
             derived: Object.entries({ D_SECOND: '${ALPHA}-2', D_FIRST: '1' }),
             product: Object.entries({ PRODUCT: 'myapp' }),

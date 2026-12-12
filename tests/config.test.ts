@@ -54,8 +54,8 @@ describe('defineConfig', () => {
                     dev: {
                         env: 'dev',
                         product: 'myapp',
-                        varsBySource: {
-                            envs: [
+                        envVars: {
+                            plain: [
                                 ['DATABASE_URL', 'postgres://localhost/db'],
                                 ['PORT', '3000'],
                             ],
@@ -90,8 +90,8 @@ describe('defineConfig', () => {
                 envConfig: {
                     env: '',
                     product: 'myapp',
-                    varsBySource: {
-                        envs: [['DATABASE_URL', 'postgres://localhost/db']],
+                    envVars: {
+                        plain: [['DATABASE_URL', 'postgres://localhost/db']],
                         ssm: [],
                         derived: [['POSTGRES_UID', '1000']],
                         product: [['PRODUCT', 'myapp']],
@@ -150,8 +150,8 @@ describe('defineConfig', () => {
                         dev: {
                             env: 'dev',
                             product: 'myapp',
-                            varsBySource: {
-                                envs: [
+                            envVars: {
+                                plain: [
                                     ['DATABASE_URL', 'postgres://localhost/db'],
                                     ['PORT', '3000'],
                                 ],
@@ -164,8 +164,8 @@ describe('defineConfig', () => {
                         prod: {
                             env: 'prod',
                             product: 'myapp',
-                            varsBySource: {
-                                envs: [['DATABASE_URL', 'postgres://localhost/db']],
+                            envVars: {
+                                plain: [['DATABASE_URL', 'postgres://localhost/db']],
                                 ssm: [],
                                 derived: [],
                                 product: [['PRODUCT', 'myapp']],
@@ -213,14 +213,14 @@ describe('defineConfig', () => {
                 throw new Error('Expected multi config');
             }
 
-            const devConfig = config.envConfigs.dev;
+            const devConfig = config.env.dev;
 
             if (!devConfig) {
                 throw new Error('Expected dev config');
             }
 
-            expect(devConfig.varsBySource).toEqual({
-                envs: [],
+            expect(devConfig.envVars).toEqual({
+                plain: [],
                 ssm: [['API_KEY', 'api-key']],
                 derived: [],
                 product: [['PRODUCT', 'myapp']],

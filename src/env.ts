@@ -4,66 +4,41 @@ import path from 'node:path';
 import { logger } from './logger.js';
 import { BuildDotenvError } from './errors.js';
 import { resolveSsm } from './ssm.js';
-import {
-    type EnvName,
-    type EnvKey,
-    type EnvValue,
-    type VarsBySource,
-    type BuildDotenvConfig,
-    type EnvConfig,
-} from './types.js';
+import type { EnvName, EnvKey, EnvValue, EnvVars, BuildDotenv, Env } from './types.js';
 import { loadConfig } from './config.js';
 
-// Encode a value so it round-trips through `dotenv.parse`. We only ever wrap in single
-// quotes or backticks, both of which dotenv treats as fully literal (double quotes are
-// avoided because dotenv expands `\n`/`\r` inside them and offers no way to escape `"`).
-// A value is left bare only when it round-trips unquoted: no surrounding whitespace and
-// none of the characters dotenv treats specially (`#` comment, the quote characters, or a
-// backslash). The one value we cannot represent is one containing both a single quote and
-// a backtick, since neither literal quote style can wrap it.
+// Always wrap generated .env values in single quotes.
 function encodeValue(key: EnvKey, value: EnvValue): string {
-    if (/[\n\r]/.test(value)) {
-        throw new BuildDotenvError(`Invalid env value for "${key}": multiline values are not supported`);
+    if (value.includes("'")) {
+        throw new BuildDotenvError(
+            `Env value for "${key}" contains a single quote, which dotenv, shell and compose will read differently`
+        );
     }
 
-    if (!/^\s|\s$|[#"'`\\]/.test(value)) {
-        return value;
-    }
-
-    if (!value.includes("'")) {
-        return `'${value}'`;
-    }
-
-    if (!value.includes('`')) {
-        return `\`${value}\``;
-    }
-
-    throw new BuildDotenvError(
-        `Invalid env value for "${key}": values containing both a single quote and a backtick cannot be encoded`
-    );
+    return `'${value}'`;
 }
 
-export async function writeEnv(dir: string, varsBySource: VarsBySource): Promise<void> {
+export async function writeEnv(dir: string, envVars: EnvVars): Promise<void> {
     const envPath = path.join(dir, '.env');
 
     // Sorted alphabetically. Derived vars come last in declaration order so their values can
     // reference any earlier variable when a shell expands the file.
-    const plain = Object.entries(
-        Object.fromEntries([...varsBySource.envs, ...varsBySource.ssm, ...varsBySource.product])
-    ).toSorted(([a], [b]) => a.localeCompare(b));
+    const base = Object.entries(Object.fromEntries([...envVars.plain, ...envVars.ssm, ...envVars.product])).toSorted(
+        ([a], [b]) => a.localeCompare(b)
+    );
 
-    const lines = [...plain, ...varsBySource.derived].map(([key, value]) => `${key}=${encodeValue(key, value)}`);
+    const lines = [...base, ...envVars.derived].map(([key, value]) => `${key}=${encodeValue(key, value)}`);
 
     await writeFile(envPath, lines.length > 0 ? `${lines.join('\n')}\n` : '');
-    await chmod(envPath, 0o600);
+    await chmod(envPath, 0o400);
 
-    logger.info(`.env created ${dir}`);
+    logger.info(`.env created in ${dir}`);
 }
 
-function selectEnvConfig(buildDotenvConfig: BuildDotenvConfig, env?: EnvName): EnvConfig {
+function selectEnv(buildDotenvConfig: BuildDotenv, env?: EnvName): Env {
     if (buildDotenvConfig.kind === 'multi') {
         const selectedEnv = env?.trim() ?? 'dev';
-        const selectedEnvConfig = buildDotenvConfig.envConfigs[selectedEnv];
+        const selectedEnvConfig = buildDotenvConfig.env[selectedEnv];
 
         if (env === undefined) {
             logger.warn('Falling back to dev environment');
@@ -72,7 +47,7 @@ function selectEnvConfig(buildDotenvConfig: BuildDotenvConfig, env?: EnvName): E
         if (!selectedEnvConfig) {
             throw new BuildDotenvError(
                 `Invalid config: Environment "${selectedEnv}" not found in config. Available: ${Object.keys(
-                    buildDotenvConfig.envConfigs
+                    buildDotenvConfig.env
                 ).join(', ')}`
             );
         }
@@ -84,22 +59,23 @@ function selectEnvConfig(buildDotenvConfig: BuildDotenvConfig, env?: EnvName): E
         logger.warn(`Single-env config does not define named environments, ignoring "${env}"`);
     }
 
-    return buildDotenvConfig.envConfig;
+    return buildDotenvConfig.env;
 }
 
 export async function buildDotenv(env?: EnvName): Promise<void> {
     const dir = process.cwd();
 
-    const { product, varsBySource, schema } = selectEnvConfig(await loadConfig(dir), env);
+    const config = await loadConfig(dir);
+    const { product, envVars, schema } = selectEnv(config, env);
 
-    const ssmVars = await resolveSsm({ product, envVars: varsBySource.ssm });
-    const resolvedVars: VarsBySource = { ...varsBySource, ssm: ssmVars };
+    const ssmVars = await resolveSsm({ product, envVars: envVars.ssm });
+    const resolvedVars: EnvVars = { ...envVars, ssm: ssmVars };
 
     const result = schema
         .loose()
         .safeParse(
             Object.fromEntries([
-                ...resolvedVars.envs,
+                ...resolvedVars.plain,
                 ...resolvedVars.ssm,
                 ...resolvedVars.derived,
                 ...resolvedVars.product,

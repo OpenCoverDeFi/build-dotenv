@@ -69,19 +69,19 @@ describe('cli', () => {
 
         it('uses CLI argument as env', async () => {
             await buildDotenv('staging');
-            expect(readDotenv(dir)).toContain('ENV_NAME=staging');
+            expect(readDotenv(dir)).toContain("ENV_NAME='staging'");
         });
 
         it('ignores NODE_ENV and falls back to dev when no argument', async () => {
             process.env['NODE_ENV'] = 'staging';
             await buildDotenv();
-            expect(readDotenv(dir)).toContain('ENV_NAME=dev');
+            expect(readDotenv(dir)).toContain("ENV_NAME='dev'");
         });
 
         it('defaults to dev with warning when no argument', async () => {
             delete process.env['NODE_ENV'];
             await buildDotenv();
-            expect(readDotenv(dir)).toContain('ENV_NAME=dev');
+            expect(readDotenv(dir)).toContain("ENV_NAME='dev'");
         });
 
         it('treats empty string argument as an invalid env', async () => {
@@ -126,8 +126,8 @@ describe('cli', () => {
                     dev: {
                         env: 'dev',
                         product: 'myapp',
-                        varsBySource: {
-                            envs: [['FOO', 'bar']],
+                        envVars: {
+                            plain: [['FOO', 'bar']],
                             ssm: [],
                             derived: [],
                             product: [['PRODUCT', 'myapp']],

@@ -7,50 +7,41 @@ import { z } from 'zod';
 
 import { BuildDotenvError } from './errors.js';
 import { logger } from './logger.js';
-import type {
-    BuildDotenvConfig,
-    EnvKey,
-    TemplateFile,
-    EnvVar,
-    EnvSchema,
-    SchemaConfig,
-    VarsBySource,
-    EnvConfig,
-} from './types.js';
+import type { BuildDotenv, EnvKey, TemplateFile, EnvVar, EnvSchema, SchemaConfig, EnvVars, Env } from './types.js';
 
-function readVars(varsFilePath: TemplateFile): readonly EnvVar[] {
+function readTemplate(templatePath: TemplateFile): readonly EnvVar[] {
     try {
-        return Object.entries(parse(readFileSync(path.join(process.cwd(), varsFilePath), 'utf8')));
+        return Object.entries(parse(readFileSync(path.join(process.cwd(), templatePath), 'utf8')));
     } catch (error) {
         const err = error as NodeJS.ErrnoException;
 
         if (err.code === 'ENOENT') {
-            throw new BuildDotenvError(`Invalid config: Env template file not found: ${varsFilePath}`);
+            throw new BuildDotenvError(`Invalid config: Env template file not found: ${templatePath}`);
         }
 
         throw err;
     }
 }
 
-function makeEnvConfig({
+function createEnvTemplate({
     product,
     env,
-    varsFilePath,
+    templatePath,
     envSchema,
 }: {
     product: string;
     env: string;
-    varsFilePath: TemplateFile;
+    templatePath: TemplateFile;
     envSchema: Required<EnvSchema>;
-}): EnvConfig {
-    const vars = readVars(varsFilePath);
-    const varsBySource = vars.reduce<VarsBySource>(
+}): Env {
+    const rawVars = readTemplate(templatePath);
+    const envVars = rawVars.reduce<EnvVars>(
         (acc, [key, value]) =>
             value.startsWith('ssm:')
                 ? { ...acc, ssm: [...acc.ssm, [key, value.slice('ssm:'.length)]] }
-                : { ...acc, envs: [...acc.envs, [key, value]] },
+                : { ...acc, plain: [...acc.plain, [key, value]] },
         {
-            envs: [],
+            plain: [],
             ssm: [],
             derived: Object.entries(envSchema.derived),
             product: [['PRODUCT', product]],
@@ -58,10 +49,10 @@ function makeEnvConfig({
     );
 
     [
-        ...varsBySource.envs.map(([key]) => [key, 'envs'] as const),
-        ...varsBySource.ssm.map(([key]) => [key, 'ssm'] as const),
-        ...varsBySource.derived.map(([key]) => [key, 'derived'] as const),
-        ...varsBySource.product.map(([key]) => [key, 'product'] as const),
+        ...envVars.plain.map(([key]) => [key, 'plain'] as const),
+        ...envVars.ssm.map(([key]) => [key, 'ssm'] as const),
+        ...envVars.derived.map(([key]) => [key, 'derived'] as const),
+        ...envVars.product.map(([key]) => [key, 'product'] as const),
     ].reduce<Record<EnvKey, string>>((seen, [key, source]) => {
         const previous = seen[key];
 
@@ -75,7 +66,7 @@ function makeEnvConfig({
     return {
         product,
         env,
-        varsBySource,
+        envVars,
         schema: envSchema.schema,
     };
 }
@@ -93,13 +84,13 @@ const singleConfigSchema = z
     })
     .strict()
     .transform(
-        ({ product, schema, derived }): BuildDotenvConfig => ({
+        ({ product, schema, derived }): BuildDotenv => ({
             kind: 'single',
             product,
-            envConfig: makeEnvConfig({
+            env: createEnvTemplate({
                 env: '',
                 product,
-                varsFilePath: '.env.example',
+                templatePath: '.env.example',
                 envSchema: {
                     schema,
                     derived,
@@ -127,15 +118,15 @@ const multiConfigSchema = z
         derived: z.never({ message: '`derived` must be set per-env inside `envs`' }).optional(),
     })
     .strict()
-    .transform(({ product, envs }): BuildDotenvConfig => {
-        const envConfigs = Object.fromEntries(
-            Object.entries(envs).map(([env, envDef]) => [
+    .transform(({ product, envs }): BuildDotenv => {
+        const envTemplates = Object.fromEntries(
+            Object.entries(envs).map(([env, envSchema]) => [
                 env,
-                makeEnvConfig({
+                createEnvTemplate({
                     product,
                     env,
-                    varsFilePath: `.env.${env}.example`,
-                    envSchema: envDef,
+                    templatePath: `.env.${env}.example`,
+                    envSchema,
                 }),
             ])
         );
@@ -143,11 +134,11 @@ const multiConfigSchema = z
         return {
             kind: 'multi',
             product,
-            envConfigs,
+            env: envTemplates,
         };
     });
 
-export function defineConfig(config: SchemaConfig): BuildDotenvConfig {
+export function defineConfig(config: SchemaConfig): BuildDotenv {
     // A config is either single-env or multi-env. The shapes are mutually exclusive, but a
     // Zod union reports generic "invalid union" errors that hide the useful branch-specific
     // message. Parse each branch explicitly so we can return the matching config or report
@@ -176,7 +167,7 @@ export function defineConfig(config: SchemaConfig): BuildDotenvConfig {
  * That validates the config during module loading, so invalid configs throw
  * before any env template is read or any SSM parameter is fetched.
  */
-export async function loadConfig(dir: string): Promise<BuildDotenvConfig> {
+export async function loadConfig(dir: string): Promise<BuildDotenv> {
     const configPath = path.resolve(dir, 'env.config.mjs');
 
     const mod: unknown = await import(pathToFileURL(configPath).href);
@@ -185,5 +176,5 @@ export async function loadConfig(dir: string): Promise<BuildDotenvConfig> {
         throw new BuildDotenvError(`Config file must have a default export: ${configPath}`);
     }
 
-    return (mod as { default: BuildDotenvConfig }).default;
+    return (mod as { default: BuildDotenv }).default;
 }
