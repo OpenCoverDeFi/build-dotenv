@@ -1,150 +1,288 @@
-import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, linkSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { tmpdir } from 'node:os';
-import { pathToFileURL } from 'node:url';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { buildDotenv } from '@/env.js';
+import { parse } from 'dotenv';
+import { describe, expect, it, vi } from 'vitest';
 
-const configEntry = path.join(process.cwd(), 'src/config.ts');
+import { createProject, fakeSsm, readDotenv, runCli } from './fixtures.js';
 
-const { loggerMock } = vi.hoisted(() => ({
-    loggerMock: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
-}));
+const anySchema = `{ product: 'tx', schema: z.object({}) }`;
 
-vi.mock('@/logger.js', () => ({
-    logger: loggerMock,
-}));
+describe('choosing the environment', () => {
+    const config = `{
+        product: 'tx',
+        environments: { dev: { schema: z.object({}) }, staging: { schema: z.object({}) } },
+    }`;
 
-// Fixtures must live under the repo so the generated env.config.mjs can resolve
-// the bare `zod` import from the project's node_modules.
-function writeFixture(dir: string): void {
-    writeFileSync(
-        path.join(dir, 'env.config.mjs'),
-        [
-            `import { z } from "zod";`,
-            `import { defineConfig } from ${JSON.stringify(pathToFileURL(configEntry).href)};`,
-            `export default defineConfig({`,
-            `    product: "myapp",`,
-            `    envs: {`,
-            `        dev: { schema: z.object({ ENV_NAME: z.string() }) },`,
-            `        staging: { schema: z.object({ ENV_NAME: z.string() }) },`,
-            `    },`,
-            `});`,
-        ].join('\n')
-    );
-    writeFileSync(path.join(dir, '.env.dev.example'), 'ENV_NAME=dev\n');
-    writeFileSync(path.join(dir, '.env.staging.example'), 'ENV_NAME=staging\n');
-}
+    it('builds one environment from .env.example and says so', async () => {
+        const dir = createProject(anySchema, { '.env.example': 'A=1\n' });
 
-function readDotenv(dir: string): string {
-    return readFileSync(path.join(dir, '.env'), 'utf8');
-}
-
-describe('cli', () => {
-    // Env resolution is exercised here through the buildDotenv entry point against
-    // on-disk fixtures rather than by testing the internal helpers directly.
-    describe('env resolution', () => {
-        const originalCwd = process.cwd();
-        const originalNodeEnv = process.env['NODE_ENV'];
-        let dir: string;
-
-        beforeEach(() => {
-            dir = mkdtempSync(path.join(originalCwd, 'tmp-cli-env-'));
-            writeFixture(dir);
-            delete process.env['AWS_PROFILE'];
-            delete process.env['NODE_ENV'];
-            process.chdir(dir);
-            vi.clearAllMocks();
+        await expect(runCli(dir)).resolves.toEqual({
+            exitCode: 0,
+            stdout: '.env created from .env.example',
+            stderr: '',
         });
+        expect(readDotenv(dir)).toBe(`A='1'\nPRODUCT='tx'\n`);
+    });
 
-        afterEach(() => {
-            process.chdir(originalCwd);
+    it('ignores a name when the config has one environment', async () => {
+        const dir = createProject(anySchema, { '.env.example': 'A=1\n' });
 
-            if (originalNodeEnv === undefined) delete process.env['NODE_ENV'];
-            else process.env['NODE_ENV'] = originalNodeEnv;
+        await expect(runCli(dir, 'prod')).resolves.toMatchObject({ stdout: '.env created from .env.example' });
+    });
 
-            rmSync(dir, { recursive: true, force: true });
+    it('reads only the template of the named environment', async () => {
+        const dir = createProject(config, { '.env.staging.example': 'ENV=staging\n' });
+
+        await expect(runCli(dir, 'staging')).resolves.toMatchObject({
+            exitCode: 0,
+            stdout: '.env created from .env.staging.example',
         });
+        expect(readDotenv(dir)).toBe(`ENV='staging'\nPRODUCT='tx'\n`);
+    });
 
-        it('uses CLI argument as env', async () => {
-            await buildDotenv('staging');
-            expect(readDotenv(dir)).toContain("ENV_NAME='staging'");
-        });
+    it('builds dev when several environments are named and none is asked for', async () => {
+        const dir = createProject(config, { '.env.dev.example': 'ENV=dev\n' });
 
-        it('ignores NODE_ENV and falls back to dev when no argument', async () => {
-            process.env['NODE_ENV'] = 'staging';
-            await buildDotenv();
-            expect(readDotenv(dir)).toContain("ENV_NAME='dev'");
-        });
+        await expect(runCli(dir)).resolves.toMatchObject({ stdout: '.env created from .env.dev.example' });
+    });
 
-        it('defaults to dev with warning when no argument', async () => {
-            delete process.env['NODE_ENV'];
-            await buildDotenv();
-            expect(readDotenv(dir)).toContain("ENV_NAME='dev'");
-        });
+    it.each(['prod', '', 'constructor'])('refuses the unknown environment "%s"', async (name) => {
+        const dir = createProject(config, {});
 
-        it('treats empty string argument as an invalid env', async () => {
-            process.env['NODE_ENV'] = 'staging';
-            await expect(buildDotenv('')).rejects.toThrow('Environment "" not found in config');
-            expect(loggerMock.warn).not.toHaveBeenCalled();
+        await expect(runCli(dir, name)).resolves.toEqual({
+            exitCode: 1,
+            stdout: '',
+            stderr: `Environment "${name}" is not in the config. Available: dev, staging`,
         });
     });
 
-    describe('config loading', () => {
-        const originalCwd = process.cwd();
-        let dir: string;
+    it('names a missing template', async () => {
+        const dir = createProject(config, {});
 
-        beforeEach(() => {
-            dir = mkdtempSync(path.join(tmpdir(), 'cli-config-test-'));
+        await expect(runCli(dir, 'dev')).resolves.toMatchObject({
+            exitCode: 1,
+            stderr: `Template not found: ${path.join(dir, '.env.dev.example')}`,
+        });
+    });
+});
+
+describe('fetching secrets', () => {
+    it('asks for each parameter once, ten at a time', async () => {
+        const names = Array.from({ length: 12 }, (_, index) => `secret-${String(index)}`);
+        const requests = fakeSsm(Object.fromEntries(names.map((name) => [`tx-${name}`, `value of ${name}`])));
+        const lines = names.map((name, index) => `S${String(index)}=ssm:${name}\n`);
+        const dir = createProject(anySchema, { '.env.example': `${lines.join('')}AGAIN=ssm:secret-0\n` });
+
+        await runCli(dir);
+
+        expect(requests.map((request) => request.length)).toEqual([10, 2]);
+        expect(parse(readDotenv(dir))).toMatchObject({
+            S0: 'value of secret-0',
+            S11: 'value of secret-11',
+            AGAIN: 'value of secret-0',
+        });
+    });
+
+    it('lists every variable whose parameter is missing', async () => {
+        fakeSsm({ 'tx-found': 'hidden' });
+
+        const dir = createProject(anySchema, { '.env.example': 'A=ssm:found\nB=ssm:lost\nC=ssm:gone\n' });
+
+        await expect(runCli(dir)).resolves.toMatchObject({
+            exitCode: 1,
+            stderr: 'SSM parameters not found: B (tx-lost), C (tx-gone)',
+        });
+    });
+});
+
+describe('the variables', () => {
+    it('keeps the order of the template, then adds PRODUCT and the derived variables', async () => {
+        fakeSsm({ 'tx-db-user': 'user' });
+
+        const dir = createProject(
+            `{
+                product: 'tx',
+                schema: z.object({}),
+                derived: ({ PRODUCT, POSTGRES_USER }) => ({ B: PRODUCT, A: POSTGRES_USER }),
+            }`,
+
+            { '.env.example': 'POSTGRES_USER=ssm:db-user\nPOSTGRES_URL="postgres://${POSTGRES_USER}@db"\n' }
+        );
+
+        await runCli(dir);
+
+        expect(readDotenv(dir)).toBe(
+            [
+                `POSTGRES_USER='user'`,
+                `POSTGRES_URL='postgres://\${POSTGRES_USER}@db'`,
+                `PRODUCT='tx'`,
+                `B='tx'`,
+                `A='user'`,
+                '',
+            ].join('\n')
+        );
+    });
+
+    it.each([
+        ['the template', 'A=1\nB=2\nexport A=1\n', 'A'],
+        ['the template and the build', 'PRODUCT=tx\n', 'PRODUCT'],
+    ])('refuses a variable set twice by %s', async (_, template, name) => {
+        const dir = createProject(anySchema, { '.env.example': template });
+        const { exitCode, stderr } = await runCli(dir);
+
+        expect(exitCode).toBe(1);
+        expect(stderr).toContain('twice');
+        expect(stderr).toMatch(new RegExp(String.raw`\b${name}\b`));
+        expect(readdirSync(dir)).not.toContain('.env');
+    });
+
+    it.each(['A', 'PRODUCT'])('refuses a derived %s that is already set', async (name) => {
+        const dir = createProject(`{ product: 'tx', schema: z.object({}), derived: () => ({ ${name}: 'new' }) }`, {
+            '.env.example': 'A=1\n',
         });
 
-        afterEach(() => {
-            process.chdir(originalCwd);
-            rmSync(dir, { recursive: true, force: true });
+        await expect(runCli(dir)).resolves.toMatchObject({
+            exitCode: 1,
+            stderr: `${name} set twice: PRODUCT and \`derived\` cannot replace a variable that is already set`,
+        });
+    });
+
+    it.each([
+        ['a number', `() => ({ POSTGRES_UID: 1000 })`, 'at POSTGRES_UID'],
+        ['undefined', `() => ({ POSTGRES_UID: undefined })`, 'at POSTGRES_UID'],
+        ['a promise', `async () => ({ POSTGRES_UID: '1000' })`, 'received Promise'],
+    ])('refuses a derived value that is %s', async (_, derived, reason) => {
+        const dir = createProject(`{ product: 'tx', schema: z.object({}), derived: ${derived} }`, {
+            '.env.example': '',
+        });
+        const { exitCode, stderr } = await runCli(dir);
+
+        expect(exitCode).toBe(1);
+        expect(stderr).toContain('`derived` must return strings by name');
+        expect(stderr).toContain(reason);
+    });
+
+    it('checks the final values against the schema and names the variable, not its value', async () => {
+        fakeSsm({ 'tx-url': 'hidden-value' });
+
+        const dir = createProject(`{ product: 'tx', schema: z.object({ URL: z.url(), KEY: z.string() }) }`, {
+            '.env.example': 'URL=ssm:url\n',
+        });
+        const { exitCode, stderr } = await runCli(dir);
+
+        expect(exitCode).toBe(1);
+        expect(stderr).toContain('.env.example does not match the schema');
+        expect(stderr).toContain('at URL');
+        expect(stderr).toContain('at KEY');
+        expect(stderr).not.toContain('hidden-value');
+    });
+
+    it('writes the values as they are, not as the schema converts them', async () => {
+        const dir = createProject(
+            `{ product: 'tx', schema: z.object({ PORT: z.coerce.number(), HOST: z.string().default('db') }) }`,
+            { '.env.example': 'PORT=0080\n' }
+        );
+
+        await runCli(dir);
+
+        expect(readDotenv(dir)).toBe(`PORT='0080'\nPRODUCT='tx'\n`);
+    });
+});
+
+describe('the .env file', () => {
+    it('reads back the same in dotenv and bash', async () => {
+        const secret = 'a"b`c`$HOME ${X} #d \\n \\ e\nsecond line ';
+
+        fakeSsm({ 'tx-secret': secret });
+
+        const dir = createProject(anySchema, { '.env.example': 'SECRET=ssm:secret\n' });
+
+        await runCli(dir);
+
+        expect(parse(readDotenv(dir))['SECRET']).toBe(secret);
+        expect(execFileSync('bash', ['-c', '. ./.env && printf %s "$SECRET"'], { cwd: dir, encoding: 'utf8' })).toBe(
+            secret
+        );
+    });
+
+    it('refuses a value with a single quote, names the variable and keeps the old file', async () => {
+        fakeSsm({ 'tx-secret': `it's hidden` });
+
+        const dir = createProject(anySchema, { '.env.example': 'SECRET=ssm:secret\n', '.env': 'old' });
+
+        await expect(runCli(dir)).resolves.toMatchObject({
+            exitCode: 1,
+            stderr: 'SECRET contains a single quote, which bash, Docker Compose and dotenv read differently',
+        });
+        expect(readDotenv(dir)).toBe('old');
+    });
+
+    it('replaces the read-only file of an earlier build', async () => {
+        const dir = createProject(anySchema, { '.env.example': 'A=1\n' });
+
+        await runCli(dir);
+        writeFileSync(path.join(dir, '.env.example'), 'A=2\n');
+
+        await expect(runCli(dir)).resolves.toMatchObject({ exitCode: 0 });
+        expect(readDotenv(dir)).toBe(`A='2'\nPRODUCT='tx'\n`);
+        expect(statSync(path.join(dir, '.env')).mode & 0o777).toBe(0o400);
+        expect(new Set(readdirSync(dir))).toEqual(new Set(['.env', '.env.example', 'env.config.mjs']));
+    });
+
+    it('never writes secrets into an old file that others can read', async () => {
+        const dir = createProject(anySchema, { '.env.example': 'A=1\n', '.env': 'old' });
+        const otherName = path.join(dir, 'other-name');
+
+        chmodSync(path.join(dir, '.env'), 0o644);
+        linkSync(path.join(dir, '.env'), otherName);
+
+        await runCli(dir);
+
+        expect(readFileSync(otherName, 'utf8')).toBe('old');
+        expect(statSync(path.join(dir, '.env')).mode & 0o777).toBe(0o400);
+    });
+
+    it('leaves no draft behind when it cannot replace .env', async () => {
+        const dir = createProject(anySchema, { '.env.example': 'A=1\n' });
+
+        mkdirSync(path.join(dir, '.env'));
+
+        await expect(runCli(dir)).resolves.toMatchObject({ exitCode: 1 });
+        expect(new Set(readdirSync(dir))).toEqual(new Set(['.env', '.env.example', 'env.config.mjs']));
+    });
+});
+
+describe('pnpmAuth in a build', () => {
+    it.each([
+        ['missing', '', 'from-shell'],
+        ['blank', 'GITHUB_TOKEN=\n', 'from-shell'],
+        ['fetched', 'GITHUB_TOKEN=ssm:github-token\n', 'from-ssm'],
+    ])('signs pnpm in when GITHUB_TOKEN is %s', async (_, template, authToken) => {
+        vi.stubEnv('GITHUB_TOKEN', 'from-shell');
+        fakeSsm({ 'tx-github-token': 'from-ssm' });
+
+        const dir = createProject(`{ product: 'tx', schema: z.object({}), derived: pnpmAuth }`, {
+            '.env.example': template,
         });
 
-        it('loads config from env.config.mjs default export', async () => {
-            writeFileSync(
-                path.join(dir, 'env.config.mjs'),
-                [
-                    `import { defineConfig } from ${JSON.stringify(pathToFileURL(configEntry).href)};`,
-                    `import { z } from "zod";`,
-                    `export default defineConfig({ product: "myapp", envs: { dev: { schema: z.object({ FOO: z.string() }) } } });`,
-                ].join('\n')
-            );
-            writeFileSync(path.join(dir, '.env.dev.example'), 'FOO=bar\n');
-            process.chdir(dir);
+        await runCli(dir);
 
-            const configPath = path.resolve(dir, 'env.config.mjs');
-            const mod = (await import(pathToFileURL(configPath).href)) as { default?: unknown };
+        expect(parse(readDotenv(dir))['PNPM_CONFIG__AUTH']).toBe(
+            `{"https://npm.pkg.github.com":{"@OpenCoverDeFi":{"authToken":"${authToken}"}}}`
+        );
+    });
 
-            expect(mod.default).toEqual({
-                kind: 'multi',
-                product: 'myapp',
-                envConfigs: {
-                    dev: {
-                        env: 'dev',
-                        product: 'myapp',
-                        envVars: {
-                            plain: [['FOO', 'bar']],
-                            ssm: [],
-                            derived: [],
-                            product: [['PRODUCT', 'myapp']],
-                        },
-                        schema: expect.any(Object) as unknown,
-                    },
-                },
-            });
+    it.each(['', undefined])('leaves the sign-in out without any token', async (shellToken) => {
+        vi.stubEnv('GITHUB_TOKEN', shellToken);
+
+        const dir = createProject(`{ product: 'tx', schema: z.object({}), derived: pnpmAuth }`, {
+            '.env.example': 'GITHUB_TOKEN=\n',
         });
 
-        it('throws when config has no default export', async () => {
-            writeFileSync(path.join(dir, 'env.config.mjs'), `export const foo = 1;`);
+        await runCli(dir);
 
-            const configPath = path.resolve(dir, 'env.config.mjs');
-            const mod: unknown = await import(pathToFileURL(configPath).href);
-
-            expect(!mod || typeof mod !== 'object' || !('default' in mod)).toBe(true);
-        });
+        expect(readDotenv(dir)).toBe(`GITHUB_TOKEN=''\nPRODUCT='tx'\n`);
     });
 });

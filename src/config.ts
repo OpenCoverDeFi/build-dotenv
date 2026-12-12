@@ -1,180 +1,67 @@
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { parse } from 'dotenv';
 import { z } from 'zod';
 
 import { BuildDotenvError } from './errors.js';
-import { logger } from './logger.js';
-import type { BuildDotenv, EnvKey, TemplateFile, EnvVar, EnvSchema, SchemaConfig, EnvVars, Env } from './types.js';
+import type { Config, Environment } from './types.js';
 
-function readTemplate(templatePath: TemplateFile): readonly EnvVar[] {
-    try {
-        return Object.entries(parse(readFileSync(path.join(process.cwd(), templatePath), 'utf8')));
-    } catch (error) {
-        const err = error as NodeJS.ErrnoException;
+const productSchema = z.string().regex(/^[a-z0-9]+$/, 'must be lowercase alphanumeric');
 
-        if (err.code === 'ENOENT') {
-            throw new BuildDotenvError(`Invalid config: Env template file not found: ${templatePath}`);
-        }
-
-        throw err;
-    }
-}
-
-function createEnvTemplate({
-    product,
-    env,
-    templatePath,
-    envSchema,
-}: {
-    product: string;
-    env: string;
-    templatePath: TemplateFile;
-    envSchema: Required<EnvSchema>;
-}): Env {
-    const rawVars = readTemplate(templatePath);
-    const envVars = rawVars.reduce<EnvVars>(
-        (acc, [key, value]) =>
-            value.startsWith('ssm:')
-                ? { ...acc, ssm: [...acc.ssm, [key, value.slice('ssm:'.length)]] }
-                : { ...acc, plain: [...acc.plain, [key, value]] },
-        {
-            plain: [],
-            ssm: [],
-            derived: Object.entries(envSchema.derived),
-            product: [['PRODUCT', product]],
-        }
-    );
-
-    [
-        ...envVars.plain.map(([key]) => [key, 'plain'] as const),
-        ...envVars.ssm.map(([key]) => [key, 'ssm'] as const),
-        ...envVars.derived.map(([key]) => [key, 'derived'] as const),
-        ...envVars.product.map(([key]) => [key, 'product'] as const),
-    ].reduce<Record<EnvKey, string>>((seen, [key, source]) => {
-        const previous = seen[key];
-
-        if (previous) {
-            logger.warn(`${source} overrides key "${key}" (from ${previous})`);
-        }
-
-        return { ...seen, [key]: source };
-    }, {});
-
-    return {
-        product,
-        env,
-        envVars,
-        schema: envSchema.schema,
-    };
-}
-
-const productSchema = z.string().regex(/^[a-z0-9]+$/, {
-    message: 'Invalid product name (must be lowercase alphanumeric)',
+const environmentSchema = z.strictObject({
+    schema: z.instanceof(z.ZodObject, { error: 'must be a Zod object schema' }),
+    derived: z.custom((derived) => typeof derived === 'function', 'must be a function of the variables').optional(),
 });
 
-const singleConfigSchema = z
-    .object({
-        product: productSchema,
-        schema: z.instanceof(z.ZodObject, { message: 'A Zod object schema is required' }),
-        derived: z.record(z.string(), z.string()).default({}),
-        envs: z.never({ message: '`envs` is only valid in a multi-env config' }).optional(),
-    })
-    .strict()
-    .transform(
-        ({ product, schema, derived }): BuildDotenv => ({
-            kind: 'single',
-            product,
-            env: createEnvTemplate({
-                env: '',
-                product,
-                templatePath: '.env.example',
-                envSchema: {
-                    schema,
-                    derived,
-                },
-            }),
-        })
-    );
+const oneEnvironmentSchema = environmentSchema.extend({ product: productSchema });
 
-const envSchemaSchema = z
-    .object({
-        schema: z.instanceof(z.ZodObject, { message: 'Each env must define a Zod object schema' }),
-        derived: z.record(z.string(), z.string()).default({}),
-    })
-    .strict();
+const namedEnvironmentsSchema = z.strictObject({
+    product: productSchema,
+    environments: z
+        .record(z.string(), environmentSchema)
+        .refine((environments) => Object.keys(environments).length > 0, 'must name at least one environment'),
+});
 
-const multiConfigSchema = z
-    .object({
-        product: productSchema,
-        envs: z.record(z.string(), envSchemaSchema).refine((envs) => Object.keys(envs).length > 0, {
-            message: 'At least one environment must be configured',
-        }),
-        schema: z
-            .never({ message: '`schema` is only valid in a single-env config; use `envs` for multiple' })
-            .optional(),
-        derived: z.never({ message: '`derived` must be set per-env inside `envs`' }).optional(),
-    })
-    .strict()
-    .transform(({ product, envs }): BuildDotenv => {
-        const envTemplates = Object.fromEntries(
-            Object.entries(envs).map(([env, envSchema]) => [
-                env,
-                createEnvTemplate({
-                    product,
-                    env,
-                    templatePath: `.env.${env}.example`,
-                    envSchema,
-                }),
-            ])
-        );
+/**
+Checks the config's shape. It reads no file.
+*/
+export function defineConfig(config: Config): Config {
+    const result = ('environments' in config ? namedEnvironmentsSchema : oneEnvironmentSchema).safeParse(config);
 
-        return {
-            kind: 'multi',
-            product,
-            env: envTemplates,
-        };
-    });
-
-export function defineConfig(config: SchemaConfig): BuildDotenv {
-    // A config is either single-env or multi-env. The shapes are mutually exclusive, but a
-    // Zod union reports generic "invalid union" errors that hide the useful branch-specific
-    // message. Parse each branch explicitly so we can return the matching config or report
-    // the closest schema error.
-    const single = singleConfigSchema.safeParse(config);
-
-    if (single.success) {
-        return single.data;
+    if (!result.success) {
+        throw new BuildDotenvError(`Invalid config:\n${z.prettifyError(result.error)}`);
     }
 
-    const multi = multiConfigSchema.safeParse(config);
-
-    if (multi.success) {
-        return multi.data;
-    }
-
-    // Neither matched: report the errors from the closest shape (the one with fewer issues).
-    const error = multi.error.issues.length < single.error.issues.length ? multi.error : single.error;
-    const detail = error.issues.map((issue) => `  ${issue.path.join('.') || '(config)'}: ${issue.message}`).join('\n');
-
-    throw new BuildDotenvError(`Invalid config:\n${detail}`);
+    return config;
 }
 
-/*
- * Importing env.config.mjs evaluates its top-level `defineConfig(...)` call.
- * That validates the config during module loading, so invalid configs throw
- * before any env template is read or any SSM parameter is fetched.
- */
-export async function loadConfig(dir: string): Promise<BuildDotenv> {
-    const configPath = path.resolve(dir, 'env.config.mjs');
+export async function loadConfig(dir: string): Promise<Config> {
+    const file = path.join(dir, 'env.config.mjs');
+    const module = (await import(pathToFileURL(file).href)) as { default?: Config };
 
-    const mod: unknown = await import(pathToFileURL(configPath).href);
-
-    if (!mod || typeof mod !== 'object' || !('default' in mod)) {
-        throw new BuildDotenvError(`Config file must have a default export: ${configPath}`);
+    if (!module.default) {
+        throw new BuildDotenvError(`${file} must have a default export: defineConfig({ ... })`);
     }
 
-    return (mod as { default: BuildDotenv }).default;
+    return defineConfig(module.default);
+}
+
+/**
+Picks the environment to build and its template file. A config with one environment ignores the name.
+*/
+export function selectEnvironment(
+    config: Config,
+    name = 'dev'
+): Readonly<{ environment: Environment; templateFile: string }> {
+    if (!('environments' in config)) {
+        return { environment: config, templateFile: '.env.example' };
+    }
+
+    if (!Object.hasOwn(config.environments, name)) {
+        throw new BuildDotenvError(
+            `Environment "${name}" is not in the config. Available: ${Object.keys(config.environments).join(', ')}`
+        );
+    }
+
+    return { environment: config.environments[name], templateFile: `.env.${name}.example` };
 }

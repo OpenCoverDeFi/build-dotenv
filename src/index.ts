@@ -2,4 +2,6 @@ export { defineConfig } from './config.js';
 
 export { BuildDotenvError } from './errors.js';
 
-export type { SchemaConfig } from './types.js';
+export { pnpmAuth } from './pnpm-auth.js';
+
+export type { Config, Environment, Variables } from './types.js';

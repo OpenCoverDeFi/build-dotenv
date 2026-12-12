@@ -1,52 +1,30 @@
 import type { ZodObject } from 'zod';
 
-export type EnvKey = string;
+/**
+The final names and values: what we check and write.
+*/
+export type Variables = Readonly<Record<string, string>>;
 
-export type EnvValue = string;
+/**
+A value to fetch from SSM. The full name there is `<product>-<ssmParameter>`.
+*/
+export type SsmParameter = Readonly<{ ssmParameter: string }>;
 
-export type EnvVar = readonly [key: EnvKey, value: EnvValue];
+/**
+The checked-in example file: plain values, or names of secrets to fetch.
+*/
+export type Template = Readonly<Record<string, string | SsmParameter>>;
 
-export type EnvName = string;
-
-export type TemplateFile = '.env.example' | `.env.${EnvName}.example`;
-
-export type EnvSchema = {
+/**
+What one .env must contain, plus values worked out during the build.
+*/
+export type Environment = Readonly<{
     schema: ZodObject;
-    derived?: Record<EnvKey, EnvValue>;
-};
-
-type SingleSchemaConfig = { product: string } & EnvSchema;
-
-type MultiSchemaConfig = {
-    product: string;
-    envs: Record<EnvName, EnvSchema>;
-};
-
-export type SchemaConfig = SingleSchemaConfig | MultiSchemaConfig;
-
-export type EnvVars = Readonly<{
-    plain: readonly EnvVar[];
-    ssm: readonly EnvVar[];
-    derived: readonly EnvVar[];
-    product: readonly EnvVar[];
+    derived?: (variables: Variables) => Variables;
 }>;
 
-export type Env = Readonly<{
-    product: string;
-    env: EnvName;
-    envVars: EnvVars;
-    schema: ZodObject;
-}>;
-
-export type BuildDotenv = Readonly<
-    | {
-          kind: 'single';
-          product: string;
-          env: Env;
-      }
-    | {
-          kind: 'multi';
-          product: string;
-          env: Readonly<Partial<Record<EnvName, Env>>>;
-      }
->;
+/**
+What we write in env.config.mjs: one environment, or several by name.
+*/
+export type Config = Readonly<{ product: string }> &
+    (Environment | Readonly<{ environments: Readonly<Record<string, Environment>> }>);

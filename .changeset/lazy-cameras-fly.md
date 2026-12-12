@@ -2,4 +2,4 @@
 '@OpenCoverDeFi/build-dotenv': patch
 ---
 
-Zod-validated `.env` builder that resolves AWS SSM parameters. It reads `.env.example` files, fetches Parameter Store secrets, validates the final values against a Zod schema, and writes the generated `.env`.
+First release. `build-dotenv` builds a `.env` file from a checked-in template, fetches its secrets from AWS SSM, checks the result against a Zod schema and writes it for its owner only.

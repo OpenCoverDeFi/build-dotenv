@@ -2,22 +2,21 @@
 
 import { Command } from 'commander';
 
-import { buildDotenv } from './env.js';
-import { logger } from './logger.js';
+import { buildDotenv } from './build.js';
+import { BuildDotenvError } from './errors.js';
 
-const program = new Command();
-
-program
+await new Command()
     .name('build-dotenv')
-    .description('Build a validated .env file from .env template files and AWS SSM values')
-    .argument('[env]', 'environment name, e.g. dev or staging')
-    .action(async (env?: string) => {
+    .description('Build the .env file from its checked-in template and AWS SSM parameters')
+    .argument('[environment]', 'name of the environment in env.config.mjs (default: dev)')
+    .action(async (environment?: string) => {
         try {
-            await buildDotenv(env);
-        } catch (error: unknown) {
-            logger.error(error);
+            const templateFile = await buildDotenv(process.cwd(), environment);
+
+            console.log(`.env created from ${templateFile}`);
+        } catch (error) {
+            console.error(error instanceof BuildDotenvError ? error.message : error);
             process.exitCode = 1;
         }
-    });
-
-await program.parseAsync();
+    })
+    .parseAsync();

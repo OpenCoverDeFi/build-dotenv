@@ -2,9 +2,11 @@ packages:
   - '.'
 
 allowBuilds:
-  unrs-resolver: true
+  unrs-resolver: false
 
 # Wait for 2 weeks to install new packages unless excluded
 minimumReleaseAge: 20160
 minimumReleaseAgeExclude:
   - '@OpenCoverDeFi/*'
+  # ENG-84 first-party migration; remove after 2026-12-26
+  - eslint-config-opencover@4.3.0
