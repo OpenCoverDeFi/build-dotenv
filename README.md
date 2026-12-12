@@ -56,7 +56,7 @@ export default defineConfig({
 ```
 
 - `product` is lowercase letters and digits. It starts the name of every SSM parameter.
-- `schema` says what the final values must be. It only checks: defaults and conversions do not change what is written, and variables it does not list are written too.
+- `schema` says what the final values must be. It only checks: defaults and conversions do not change what is written. Variables it does not list are written too, unless it is a `z.strictObject`, which refuses them.
 - `derived` is optional. It gets the final values so far, `PRODUCT` included, and returns more variables, all strings.
 - `pnpmAuth` returns `PNPM_CONFIG__AUTH`, with which pnpm installs our private packages. It uses the template's `GITHUB_TOKEN`, or the shell's when that is missing or blank. Without either it adds nothing.
 
@@ -64,6 +64,7 @@ export default defineConfig({
 
 ```sh
 GITHUB_TOKEN=ssm:github-token
+ALCHEMY_API_KEY=ssm:alchemy-api-key
 POSTGRES_USER=x
 POSTGRES_URL="postgres://${POSTGRES_USER}@postgres/insurance"
 ```
@@ -82,7 +83,7 @@ It prints the template it used, e.g. `.env created from .env.prod.example`. A co
 The new `.env`:
 
 - has the template's variables in the template's order, then `PRODUCT`, then the derived ones. Setting a variable twice is an error.
-- has every value in single quotes, so bash, Docker Compose and dotenv read it literally. `${POSTGRES_USER}` above stays as it is; only a reader such as dotenv-expand fills it in. A value with a single quote is an error.
+- has every value in single quotes, so bash, Docker Compose and dotenv read it literally. `${POSTGRES_USER}` above stays as it is; only a reader such as dotenv-expand fills it in. A value that contains a single quote or ends in a backslash is an error, as the three read it differently.
 - can be read by its owner only and written by nobody (`0400`). To change it, build it again.
 
 If anything fails, the old `.env` stays.

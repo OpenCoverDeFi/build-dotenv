@@ -11,8 +11,21 @@ import type { Variables } from './types.js';
 
 const variablesSchema = z.record(z.string(), z.string());
 
+/**
+Runs code from the config. What it throws may quote a secret, as JSON.parse does, so only the error's name is passed on.
+*/
+function runConfigCode<T>(label: string, run: () => T): T {
+    try {
+        return run();
+    } catch (error) {
+        throw new BuildDotenvError(
+            `${label} threw ${(error as Error).name}. Its message may quote a secret, so it is hidden.`
+        );
+    }
+}
+
 function check<T>(schema: z.ZodType<T>, value: unknown, problem: string): T {
-    const result = schema.safeParse(value);
+    const result = runConfigCode('The schema', () => schema.safeParse(value));
 
     if (!result.success) {
         throw new BuildDotenvError(`${problem}:\n${z.prettifyError(result.error)}`);
@@ -39,18 +52,15 @@ Builds the .env in a directory and returns the name of the template it used.
 export async function buildDotenv(dir: string, environmentName?: string, ssmClient?: SSMClient): Promise<string> {
     const config = await loadConfig(dir);
     const { environment, templateFile } = selectEnvironment(config, environmentName);
+    const { schema, derived = (): Variables => ({}) } = environment;
 
     const template = await readTemplate(path.join(dir, templateFile));
     const resolved = await resolveTemplate(template, config.product, ssmClient);
     const withProduct = addVariables(resolved, { PRODUCT: config.product });
-    const derived = check(
-        variablesSchema,
-        environment.derived?.(withProduct) ?? {},
-        '`derived` must return strings by name'
-    );
-    const variables = addVariables(withProduct, derived);
+    const added = runConfigCode('`derived`', () => derived(withProduct));
+    const variables = addVariables(withProduct, check(variablesSchema, added, '`derived` must return strings by name'));
 
-    check(environment.schema.loose(), variables, `${templateFile} does not match the schema`);
+    check(schema, variables, `${templateFile} does not match the schema`);
 
     await writeDotenv(dir, variables);
 

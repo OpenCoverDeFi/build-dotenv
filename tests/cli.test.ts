@@ -1,11 +1,14 @@
 import { execFileSync } from 'node:child_process';
 import { chmodSync, linkSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import * as fs from 'node:fs/promises';
 import path from 'node:path';
 
 import { parse } from 'dotenv';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createProject, fakeSsm, readDotenv, runCli } from './fixtures.js';
+
+vi.mock('node:fs/promises', { spy: true });
 
 const anySchema = `{ product: 'tx', schema: z.object({}) }`;
 
@@ -104,7 +107,7 @@ describe('the variables', () => {
         const dir = createProject(
             `{
                 product: 'tx',
-                schema: z.object({}),
+                schema: z.object({ POSTGRES_USER: z.literal('user'), PRODUCT: z.literal('tx'), A: z.literal('user') }),
                 derived: ({ PRODUCT, POSTGRES_USER }) => ({ B: PRODUCT, A: POSTGRES_USER }),
             }`,
 
@@ -152,6 +155,7 @@ describe('the variables', () => {
     it.each([
         ['a number', `() => ({ POSTGRES_UID: 1000 })`, 'at POSTGRES_UID'],
         ['undefined', `() => ({ POSTGRES_UID: undefined })`, 'at POSTGRES_UID'],
+        ['nothing', `() => { 'no return'; }`, 'received undefined'],
         ['a promise', `async () => ({ POSTGRES_UID: '1000' })`, 'received Promise'],
     ])('refuses a derived value that is %s', async (_, derived, reason) => {
         const dir = createProject(`{ product: 'tx', schema: z.object({}), derived: ${derived} }`, {
@@ -177,6 +181,30 @@ describe('the variables', () => {
         expect(stderr).toContain('at URL');
         expect(stderr).toContain('at KEY');
         expect(stderr).not.toContain('hidden-value');
+    });
+
+    it('refuses a variable that a strict schema does not list', async () => {
+        const dir = createProject(`{ product: 'tx', schema: z.strictObject({ PRODUCT: z.string() }) }`, {
+            '.env.example': 'TYPO=1\n',
+        });
+        const { exitCode, stderr } = await runCli(dir);
+
+        expect(exitCode).toBe(1);
+        expect(stderr).toContain('"TYPO"');
+    });
+
+    it.each([
+        ['`derived`', `schema: z.object({}), derived: ({ SECRET }) => ({ PART: JSON.parse(SECRET).part })`],
+        ['The schema', `schema: z.object({ SECRET: z.string().refine((secret) => JSON.parse(secret)) })`],
+    ])('hides the message when %s throws, as it may quote a secret', async (label, config) => {
+        fakeSsm({ 'tx-secret': 'hidden-value' });
+
+        const dir = createProject(`{ product: 'tx', ${config} }`, { '.env.example': 'SECRET=ssm:secret\n' });
+
+        await expect(runCli(dir)).resolves.toMatchObject({
+            exitCode: 1,
+            stderr: `${label} threw SyntaxError. Its message may quote a secret, so it is hidden.`,
+        });
     });
 
     it('writes the values as they are, not as the schema converts them', async () => {
@@ -207,17 +235,20 @@ describe('the .env file', () => {
         );
     });
 
-    it('refuses a value with a single quote, names the variable and keeps the old file', async () => {
-        fakeSsm({ 'tx-secret': `it's hidden` });
+    it.each([`it's hidden`, 'hidden\\'])(
+        'refuses the value %s, names the variable and keeps the old file',
+        async (secret) => {
+            fakeSsm({ 'tx-secret': secret });
 
-        const dir = createProject(anySchema, { '.env.example': 'SECRET=ssm:secret\n', '.env': 'old' });
+            const dir = createProject(anySchema, { '.env.example': 'SECRET=ssm:secret\n', '.env': 'old' });
 
-        await expect(runCli(dir)).resolves.toMatchObject({
-            exitCode: 1,
-            stderr: 'SECRET contains a single quote, which bash, Docker Compose and dotenv read differently',
-        });
-        expect(readDotenv(dir)).toBe('old');
-    });
+            await expect(runCli(dir)).resolves.toMatchObject({
+                exitCode: 1,
+                stderr: 'SECRET contains a single quote or ends in a backslash, which bash, Docker Compose and dotenv read differently',
+            });
+            expect(readDotenv(dir)).toBe('old');
+        }
+    );
 
     it('replaces the read-only file of an earlier build', async () => {
         const dir = createProject(anySchema, { '.env.example': 'A=1\n' });
@@ -242,6 +273,20 @@ describe('the .env file', () => {
 
         expect(readFileSync(otherName, 'utf8')).toBe('old');
         expect(statSync(path.join(dir, '.env')).mode & 0o777).toBe(0o400);
+    });
+
+    it('creates the new file private from the start', async () => {
+        const { writeFile } = await vi.importActual<typeof fs>('node:fs/promises');
+        const modes: number[] = [];
+
+        vi.mocked(fs.writeFile).mockImplementation(async (file, ...rest) => {
+            await writeFile(file, ...rest);
+            modes.push(statSync(file as string).mode & 0o777);
+        });
+
+        await runCli(createProject(anySchema, { '.env.example': 'A=1\n' }));
+
+        expect(modes).toEqual([0o400]);
     });
 
     it('leaves no draft behind when it cannot replace .env', async () => {

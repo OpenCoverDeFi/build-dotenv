@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -37,6 +38,11 @@ export function defineConfig(config: Config): Config {
 
 export async function loadConfig(dir: string): Promise<Config> {
     const file = path.join(dir, 'env.config.mjs');
+
+    if (!existsSync(file)) {
+        throw new BuildDotenvError(`Config not found: ${file}`);
+    }
+
     const module = (await import(pathToFileURL(file).href)) as { default?: Config };
 
     if (!module.default) {

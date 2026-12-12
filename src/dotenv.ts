@@ -6,9 +6,9 @@ import { BuildDotenvError } from './errors.js';
 import type { Variables } from './types.js';
 
 function formatLine(name: string, value: string): string {
-    if (value.includes("'")) {
+    if (value.includes("'") || value.endsWith('\\')) {
         throw new BuildDotenvError(
-            `${name} contains a single quote, which bash, Docker Compose and dotenv read differently`
+            `${name} contains a single quote or ends in a backslash, which bash, Docker Compose and dotenv read differently`
         );
     }
 

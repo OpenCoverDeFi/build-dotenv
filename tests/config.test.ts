@@ -1,3 +1,6 @@
+import { rmSync } from 'node:fs';
+import path from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -36,6 +39,17 @@ describe('defineConfig', () => {
 });
 
 describe('env.config.mjs', () => {
+    it('is named when it is missing', async () => {
+        const dir = createProject('', {});
+
+        rmSync(path.join(dir, 'env.config.mjs'));
+
+        await expect(runCli(dir)).resolves.toMatchObject({
+            exitCode: 1,
+            stderr: `Config not found: ${path.join(dir, 'env.config.mjs')}`,
+        });
+    });
+
     it.each([
         ['has no default export', 'export const config = 1;', 'must have a default export'],
         ['exports an invalid config', `export default { product: 'TX' };`, 'at product'],
