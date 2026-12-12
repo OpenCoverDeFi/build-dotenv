@@ -5,10 +5,20 @@ import path from 'node:path';
 import { BuildDotenvError } from './errors.js';
 import type { Variables } from './types.js';
 
-function formatLine(name: string, value: string): string {
-    if (value.includes("'") || value.endsWith('\\')) {
+export function checkName(name: string): void {
+    if (!/^[A-Za-z_]\w*$/.test(name)) {
         throw new BuildDotenvError(
-            `${name} contains a single quote or ends in a backslash, which bash, Docker Compose and dotenv read differently`
+            `"${name}" is not a variable name: use letters, digits and underscores, and no digit first`
+        );
+    }
+}
+
+function formatLine(name: string, value: string): string {
+    checkName(name);
+
+    if (/['\r\0]|\\$/.test(value)) {
+        throw new BuildDotenvError(
+            `${name} contains a single quote, a carriage return or a NUL, or ends in a backslash, which bash, Docker Compose and dotenv read differently`
         );
     }
 

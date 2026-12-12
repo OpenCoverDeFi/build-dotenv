@@ -7,7 +7,7 @@ import { beforeEach, onTestFinished, vi } from 'vitest';
 
 const imports = [
     `import { z } from '${import.meta.resolve('zod')}';`,
-    `import { defineConfig, pnpmAuth } from '${new URL('../src/index.ts', import.meta.url).href}';`,
+    `import { BuildDotenvError, defineConfig, pnpmAuth } from '${new URL('../src/index.ts', import.meta.url).href}';`,
 ].join('\n');
 
 /**

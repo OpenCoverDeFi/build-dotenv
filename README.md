@@ -82,11 +82,11 @@ It prints the template it used, e.g. `.env created from .env.prod.example`. A co
 
 The new `.env`:
 
-- has the template's variables in the template's order, then `PRODUCT`, then the derived ones. Setting a variable twice is an error.
-- has every value in single quotes, so bash, Docker Compose and dotenv read it literally. `${POSTGRES_USER}` above stays as it is; only a reader such as dotenv-expand fills it in. A value that contains a single quote or ends in a backslash is an error, as the three read it differently.
+- has the template's variables in the template's order, then `PRODUCT`, then the derived ones. Setting a variable twice is an error, and so is a name that bash cannot use, such as `FOO-BAR`.
+- has every value in single quotes, so bash, Docker Compose and dotenv read it literally. `${POSTGRES_USER}` above stays as it is; only a reader such as dotenv-expand fills it in. A value that contains a single quote, a carriage return or a NUL, or ends in a backslash, is an error, as the three read it differently.
 - can be read by its owner only and written by nobody (`0400`). To change it, build it again.
 
-If anything fails, the old `.env` stays.
+If anything fails, the old `.env` stays. When `derived` or the schema throws, the error shows the place in `env.config.mjs` but not the message, which may quote a secret. Throw a `BuildDotenvError` to have your own message shown.
 
 ## Develop and release
 

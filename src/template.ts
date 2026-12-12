@@ -3,14 +3,16 @@ import { readFile } from 'node:fs/promises';
 import { GetParametersCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { parse } from 'dotenv';
 
+import { checkName } from './dotenv.js';
 import { BuildDotenvError } from './errors.js';
 import type { SsmParameter, Template, Variables } from './types.js';
 
 const SSM_PREFIX = 'ssm:';
 const SSM_BATCH_SIZE = 10; // The most names one GetParameters call takes.
 
-// How dotenv recognises the start of an assignment. Its parser keeps the last of two values without a word.
-const ASSIGNMENT = /^\s*(?:export\s+)?([\w.-]+)(?:\s*=|:\s)/gm;
+// What stands before `=`, or before `:`, which dotenv takes too. It skips a line with a bad name, and keeps the last of
+// two values, both without a word.
+const ASSIGNMENT = /^\s*(?:export\s+)?([^#=\n]*?)(?:\s*=|:\s)/gm;
 
 async function readText(file: string): Promise<string> {
     try {
@@ -27,6 +29,11 @@ async function readText(file: string): Promise<string> {
 export async function readTemplate(file: string): Promise<Template> {
     const text = await readText(file);
     const names = Array.from(text.matchAll(ASSIGNMENT), ([, name]) => name);
+
+    for (const name of names) {
+        checkName(name);
+    }
+
     const twice = new Set(names.filter((name, index) => names.indexOf(name) !== index));
 
     if (twice.size > 0) {

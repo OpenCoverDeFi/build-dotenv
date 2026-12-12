@@ -12,20 +12,27 @@ import type { Variables } from './types.js';
 const variablesSchema = z.record(z.string(), z.string());
 
 /**
-Runs code from the config. What it throws may quote a secret, as JSON.parse does, so only the error's name is passed on.
+Runs code from the config. What it throws may quote a secret, as JSON.parse does, so only its kind and place are told.
 */
-function runConfigCode<T>(label: string, run: () => T): T {
+async function runConfigCode<T>(label: string, run: () => T | Promise<T>): Promise<T> {
     try {
-        return run();
+        return await run();
     } catch (error) {
+        if (error instanceof BuildDotenvError) {
+            throw error;
+        }
+
+        const { name, stack = '' } = error instanceof Error ? error : { name: typeof error };
+        const [place] = /env\.config\.mjs:\d+:\d+/.exec(stack) ?? [];
+
         throw new BuildDotenvError(
-            `${label} threw ${(error as Error).name}. Its message may quote a secret, so it is hidden.`
+            `${label} threw ${name}${place ? ` at ${place}` : ''}. Its message may quote a secret, so it is hidden.`
         );
     }
 }
 
-function check<T>(schema: z.ZodType<T>, value: unknown, problem: string): T {
-    const result = runConfigCode('The schema', () => schema.safeParse(value));
+async function check<T>(schema: z.ZodType<T>, value: unknown, problem: string): Promise<T> {
+    const result = await runConfigCode('The schema', () => schema.safeParseAsync(value));
 
     if (!result.success) {
         throw new BuildDotenvError(`${problem}:\n${z.prettifyError(result.error)}`);
@@ -57,10 +64,13 @@ export async function buildDotenv(dir: string, environmentName?: string, ssmClie
     const template = await readTemplate(path.join(dir, templateFile));
     const resolved = await resolveTemplate(template, config.product, ssmClient);
     const withProduct = addVariables(resolved, { PRODUCT: config.product });
-    const added = runConfigCode('`derived`', () => derived(withProduct));
-    const variables = addVariables(withProduct, check(variablesSchema, added, '`derived` must return strings by name'));
+    const added = await runConfigCode('`derived`', () => derived(withProduct));
+    const variables = addVariables(
+        withProduct,
+        await check(variablesSchema, added, '`derived` must return strings by name')
+    );
 
-    check(schema, variables, `${templateFile} does not match the schema`);
+    await check(schema, variables, `${templateFile} does not match the schema`);
 
     await writeDotenv(dir, variables);
 

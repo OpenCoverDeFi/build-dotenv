@@ -114,7 +114,7 @@ describe('the variables', () => {
             { '.env.example': 'POSTGRES_USER=ssm:db-user\nPOSTGRES_URL="postgres://${POSTGRES_USER}@db"\n' }
         );
 
-        await runCli(dir);
+        await expect(runCli(dir)).resolves.toMatchObject({ exitCode: 0 });
 
         expect(readDotenv(dir)).toBe(
             [
@@ -156,7 +156,6 @@ describe('the variables', () => {
         ['a number', `() => ({ POSTGRES_UID: 1000 })`, 'at POSTGRES_UID'],
         ['undefined', `() => ({ POSTGRES_UID: undefined })`, 'at POSTGRES_UID'],
         ['nothing', `() => { 'no return'; }`, 'received undefined'],
-        ['a promise', `async () => ({ POSTGRES_UID: '1000' })`, 'received Promise'],
     ])('refuses a derived value that is %s', async (_, derived, reason) => {
         const dir = createProject(`{ product: 'tx', schema: z.object({}), derived: ${derived} }`, {
             '.env.example': '',
@@ -194,18 +193,73 @@ describe('the variables', () => {
     });
 
     it.each([
-        ['`derived`', `schema: z.object({}), derived: ({ SECRET }) => ({ PART: JSON.parse(SECRET).part })`],
-        ['The schema', `schema: z.object({ SECRET: z.string().refine((secret) => JSON.parse(secret)) })`],
-    ])('hides the message when %s throws, as it may quote a secret', async (label, config) => {
+        ['`derived`', 'SyntaxError', `schema: z.object({}), derived: ({ SECRET }) => JSON.parse(SECRET)`],
+        ['`derived`', 'SyntaxError', `schema: z.object({}), derived: async ({ SECRET }) => JSON.parse(SECRET)`],
+        ['The schema', 'SyntaxError', `schema: z.object({ SECRET: z.string().refine((s) => JSON.parse(s)) })`],
+        ['The schema', 'SyntaxError', `schema: z.object({ SECRET: z.string().refine(async (s) => JSON.parse(s)) })`],
+    ])('tells where %s threw a %s, but hides the message, as it may quote a secret', async (label, name, config) => {
         fakeSsm({ 'tx-secret': 'hidden-value' });
 
         const dir = createProject(`{ product: 'tx', ${config} }`, { '.env.example': 'SECRET=ssm:secret\n' });
+        const { exitCode, stderr } = await runCli(dir);
+
+        expect(exitCode).toBe(1);
+        expect(stderr.replace(/:\d+:\d+/, ':<line>:<column>')).toBe(
+            `${label} threw ${name} at env.config.mjs:<line>:<column>. Its message may quote a secret, so it is hidden.`
+        );
+    });
+
+    it('refuses a derived that throws something other than an error', async () => {
+        const dir = createProject(`{ product: 'tx', schema: z.object({}), derived: () => { throw null; } }`, {
+            '.env.example': '',
+        });
 
         await expect(runCli(dir)).resolves.toMatchObject({
             exitCode: 1,
-            stderr: `${label} threw SyntaxError. Its message may quote a secret, so it is hidden.`,
+            stderr: '`derived` threw object. Its message may quote a secret, so it is hidden.',
         });
     });
+
+    it('prints the message of a BuildDotenvError that the config throws', async () => {
+        const dir = createProject(
+            `{ product: 'tx', schema: z.object({}), derived: () => { throw new BuildDotenvError('Start Docker first'); } }`,
+            { '.env.example': '' }
+        );
+
+        await expect(runCli(dir)).resolves.toMatchObject({ exitCode: 1, stderr: 'Start Docker first' });
+    });
+
+    it('waits for an async derived and an async schema', async () => {
+        const dir = createProject(
+            `{
+                product: 'tx',
+                schema: z.object({ B: z.string().refine(async (b) => b === '2') }),
+                derived: async () => ({ B: '2' }),
+            }`,
+            { '.env.example': 'A=1\n' }
+        );
+
+        await expect(runCli(dir)).resolves.toMatchObject({ exitCode: 0 });
+        expect(readDotenv(dir)).toBe(`A='1'\nPRODUCT='tx'\nB='2'\n`);
+    });
+
+    it.each(['FOO-BAR', 'FOO BAR', '1FOO', ''])(
+        'refuses the name "%s", in the template and in derived',
+        async (name) => {
+            const inTemplate = createProject(anySchema, { '.env.example': `A=1\nexport ${name}=hidden\n` });
+            const inDerived = createProject(
+                `{ product: 'tx', schema: z.object({}), derived: () => ({ '${name}': 'hidden' }) }`,
+                { '.env.example': 'A=1\n' }
+            );
+            const refusal = {
+                exitCode: 1,
+                stderr: `"${name}" is not a variable name: use letters, digits and underscores, and no digit first`,
+            };
+
+            await expect(runCli(inTemplate)).resolves.toMatchObject(refusal);
+            await expect(runCli(inDerived)).resolves.toMatchObject(refusal);
+        }
+    );
 
     it('writes the values as they are, not as the schema converts them', async () => {
         const dir = createProject(
@@ -235,20 +289,22 @@ describe('the .env file', () => {
         );
     });
 
-    it.each([`it's hidden`, 'hidden\\'])(
-        'refuses the value %s, names the variable and keeps the old file',
-        async (secret) => {
-            fakeSsm({ 'tx-secret': secret });
+    it.each([
+        ['a single quote', `it's hidden`],
+        ['a carriage return', 'hidden\r\nvalue'],
+        ['a NUL', 'hidden\0value'],
+        ['a backslash at its end', 'hidden\\'],
+    ])('refuses a value with %s, names the variable and keeps the old file', async (_, secret) => {
+        fakeSsm({ 'tx-secret': secret });
 
-            const dir = createProject(anySchema, { '.env.example': 'SECRET=ssm:secret\n', '.env': 'old' });
+        const dir = createProject(anySchema, { '.env.example': 'SECRET=ssm:secret\n', '.env': 'old' });
 
-            await expect(runCli(dir)).resolves.toMatchObject({
-                exitCode: 1,
-                stderr: 'SECRET contains a single quote or ends in a backslash, which bash, Docker Compose and dotenv read differently',
-            });
-            expect(readDotenv(dir)).toBe('old');
-        }
-    );
+        await expect(runCli(dir)).resolves.toMatchObject({
+            exitCode: 1,
+            stderr: 'SECRET contains a single quote, a carriage return or a NUL, or ends in a backslash, which bash, Docker Compose and dotenv read differently',
+        });
+        expect(readDotenv(dir)).toBe('old');
+    });
 
     it('replaces the read-only file of an earlier build', async () => {
         const dir = createProject(anySchema, { '.env.example': 'A=1\n' });

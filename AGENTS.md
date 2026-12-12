@@ -27,13 +27,16 @@ Run all of them before handing off a change; CI does too.
 - `src/template.ts`: reads the template and fetches its secrets.
 - `src/pnpm-auth.ts`: `pnpmAuth`, for a config's `derived`.
 - `src/dotenv.ts`: writes `.env`.
+- `src/errors.ts`: `BuildDotenvError`, whose message is printed as it is.
+- `src/index.ts`: what the package exports.
 - `src/types.ts`: the words the code uses: config, environment, template, variables.
 - `tests/fixtures.ts`: a temporary project, a fake SSM and a way to run the command.
 
 ## Conventions
 
 - Relative imports in `src` end in `.js`, as Node.js needs them. Tests import the source through `@/`.
-- Throw `BuildDotenvError` for a mistake in the config, the template or the values. Let other errors through unchanged.
+- Throw `BuildDotenvError` for a mistake in the config, the template or the values. Let other errors through unchanged,
+  except one thrown by the config's `derived` or schema: show its kind and place, and hide its message.
 - An error names the variable, never its value. Never print a secret, a token or the content of a `.env`.
 - Never let a secret reach a file that others can read, not even for a moment.
 - Test what the command does, with `runCli`. Show that a bug's test fails without the fix.
