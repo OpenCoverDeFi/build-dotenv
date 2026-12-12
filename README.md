@@ -90,4 +90,6 @@ If anything fails, the old `.env` stays. When `derived` or the schema throws, th
 
 ## Develop and release
 
-See [AGENTS.md](AGENTS.md) for the commands and conventions. Add a changeset to a pull request that users of the package will notice, with `pnpm changeset`. Once it is merged, a "Version Packages" pull request opens, and merging that one publishes the package.
+The build starts in `src/build.ts`. Before you push, run `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm knip` and `pnpm build`. Tests use a fake SSM and never reach AWS.
+
+Add a changeset to a pull request that users of the package will notice, with `pnpm changeset`. Once it is merged, a "Version Packages" pull request opens, and merging that one publishes the package.
