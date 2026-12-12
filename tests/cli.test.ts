@@ -101,6 +101,15 @@ describe('fetching secrets', () => {
 });
 
 describe('the variables', () => {
+    it('skips comments, blank lines and a comment after a value', async () => {
+        const dir = createProject(anySchema, {
+            '.env.example': '# A-B=1\n\n  # Note: C D=2\nexport A=1 # E-F=3\n\nB: 2\n',
+        });
+
+        await expect(runCli(dir)).resolves.toMatchObject({ exitCode: 0 });
+        expect(readDotenv(dir)).toBe(`A='1'\nB='2'\nPRODUCT='tx'\n`);
+    });
+
     it('keeps the order of the template, then adds PRODUCT and the derived variables', async () => {
         fakeSsm({ 'tx-db-user': 'user' });
 
@@ -243,7 +252,7 @@ describe('the variables', () => {
         expect(readDotenv(dir)).toBe(`A='1'\nPRODUCT='tx'\nB='2'\n`);
     });
 
-    it.each(['FOO-BAR', 'FOO BAR', '1FOO', ''])(
+    it.each(['FOO-BAR', 'FOO BAR', 'FOO#BAR', '1FOO', ''])(
         'refuses the name "%s", in the template and in derived',
         async (name) => {
             const inTemplate = createProject(anySchema, { '.env.example': `A=1\nexport ${name}=hidden\n` });

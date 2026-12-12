@@ -10,9 +10,9 @@ import type { SsmParameter, Template, Variables } from './types.js';
 const SSM_PREFIX = 'ssm:';
 const SSM_BATCH_SIZE = 10; // The most names one GetParameters call takes.
 
-// What stands before `=`, or before `:`, which dotenv takes too. It skips a line with a bad name, and keeps the last of
-// two values, both without a word.
-const ASSIGNMENT = /^\s*(?:export\s+)?([^#=\n]*?)(?:\s*=|:\s)/gm;
+// What stands before `=`, or before `:`, which dotenv takes too, on every line that is not a comment. Without a word,
+// dotenv skips a line with a bad name and keeps the last of two values.
+const ASSIGNMENT = /^(?!\s*#)\s*(?:export\s+)?([^=\n]*?)(?:\s*=|:\s)/gm;
 
 async function readText(file: string): Promise<string> {
     try {
