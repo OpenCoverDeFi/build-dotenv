@@ -57,7 +57,7 @@ export default defineConfig({
 
 - `product` is lowercase letters and digits. It starts the name of every SSM parameter.
 - `schema` says what the final values must be. It only checks: defaults and conversions do not change what is written. Variables it does not list are written too, unless it is a `z.strictObject`, which refuses them.
-- `derived` is optional. It gets the final values so far, `PRODUCT` included, and returns more variables, all strings.
+- `derived` is optional. It gets the final values so far, `PRODUCT` included, and returns more variables, all strings. It may be async.
 - `pnpmAuth` returns `PNPM_CONFIG__AUTH`, with which pnpm installs our private packages. It uses the template's `GITHUB_TOKEN`, or the shell's when that is missing or blank. Without either it adds nothing.
 
 ## Write a template
@@ -69,7 +69,7 @@ POSTGRES_USER=x
 POSTGRES_URL="postgres://${POSTGRES_USER}@postgres/insurance"
 ```
 
-A value that starts with `ssm:` is the name of a secret: with the product `tx`, `ssm:github-token` is the SSM parameter `tx-github-token`. Everything else is written as it is.
+A value that starts with `ssm:` is the name of a secret: with the product `tx`, `ssm:github-token` is the SSM parameter `tx-github-token`. Everything else is written as it is. Every value is on one line.
 
 ## Run
 

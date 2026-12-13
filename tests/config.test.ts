@@ -20,6 +20,12 @@ describe('defineConfig', () => {
         expect(defineConfig(config)).toBe(config);
     });
 
+    it('takes an async derived', () => {
+        const config = { product: 'tx', schema, derived: (): Promise<Variables> => Promise.resolve({}) };
+
+        expect(defineConfig(config)).toBe(config);
+    });
+
     it.each([
         ['a product that is not lowercase alphanumeric', { product: 'TX-1', schema }, 'at product'],
         ['a schema that is not a Zod object', { product: 'tx', schema: z.string() }, 'at schema'],

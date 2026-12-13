@@ -20,7 +20,7 @@ What one .env must contain, plus values worked out during the build.
 */
 export type Environment = Readonly<{
     schema: ZodObject;
-    derived?: (variables: Variables) => Variables;
+    derived?: (variables: Variables) => Variables | Promise<Variables>;
 }>;
 
 /**
