@@ -1,0 +1,18 @@
+# Environment variables
+.env
+.env.*
+!.env*.example
+.envrc
+
+# Dependencies
+node_modules
+.pnpm-store
+
+# Generated files
+coverage
+dist
+.eslintcache
+
+# Editor and system files
+.idea
+.DS_Store

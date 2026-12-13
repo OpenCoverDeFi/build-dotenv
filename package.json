@@ -1,0 +1,76 @@
+{
+  "name": "@OpenCoverDeFi/build-dotenv",
+  "version": "0.0.1-alpha.7",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "build-dotenv": "./dist/cli.js"
+  },
+  "description": "Builds a .env file from a checked-in template and AWS SSM parameters, and checks it against a Zod schema.",
+  "author": {
+    "name": "OpenCover",
+    "email": "team@opencover.com",
+    "url": "https://opencover.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OpenCoverDeFi/build-dotenv.git"
+  },
+  "license": "UNLICENSED",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "lint": "eslint --max-warnings=0 . && prettier --check .",
+    "format": "eslint --fix . && prettier --write .",
+    "typecheck": "tsc --noEmit",
+    "changeset": "changeset",
+    "changeset:version": "changeset version",
+    "changeset:release": "pnpm build && changeset publish",
+    "prepare": "husky",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@aws-sdk/client-ssm": "3.1179.0",
+    "commander": "15.1.0",
+    "dotenv": "18.0.10"
+  },
+  "peerDependencies": {
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@changesets/changelog-github": "2.0.0",
+    "@changesets/cli": "3.1.0",
+    "@types/node": "24.19.4",
+    "@typescript/native": "npm:typescript@7.0.2",
+    "@vitest/coverage-v8": "5.1.2",
+    "eslint": "10.16.0",
+    "eslint-config-opencover": "4.3.0",
+    "husky": "9.1.7",
+    "knip": "6.49.0",
+    "lint-staged": "17.6.3",
+    "prettier": "3.10.1",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vitest": "5.1.2",
+    "zod": "4.6.7"
+  },
+  "engines": {
+    "node": ">=24",
+    "pnpm": ">=12"
+  },
+  "lint-staged": {
+    "**/*.{ts,tsx,js,jsx,mjs,cjs}": [
+      "eslint --cache --max-warnings=0 --fix",
+      "prettier --cache --write"
+    ],
+    "*.{json,yml,yaml,md}": "prettier --cache --write",
+    ".prettierrc": "prettier --cache --write"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "packageManager": "pnpm@12.24.0+sha512.5f90f50a48aa40f01dc43bd3acb528922fd899d3b909015fdb23af73bb31c578f29ceb29be9a4d6f0146adb34206aac332796043cc5024b815ef76288cbac767"
+}
