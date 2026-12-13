@@ -86,6 +86,8 @@ The new `.env`:
 - has every value in single quotes, so bash, Docker Compose and dotenv read it literally. `${POSTGRES_USER}` above stays as it is; only a reader such as dotenv-expand fills it in. A value that contains a single quote, a carriage return or a NUL, or ends in a backslash, is an error, as the three read it differently.
 - can be read by its owner only and written by nobody (`0400`). To change it, build it again.
 
+Put `.env`, `.env.*` and `!.env*.example` in the project's `.gitignore`, as a build that is killed can leave its secrets in a `.env.<uuid>` file.
+
 If anything fails, the old `.env` stays. When `derived` or the schema throws, the error shows the place in `env.config.mjs` but not the message, which may quote a secret. Throw a `BuildDotenvError` to have your own message shown, and keep values out of it.
 
 ## Develop and release

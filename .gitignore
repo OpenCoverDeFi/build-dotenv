@@ -1,22 +1,18 @@
-# dotenv environment variables file
+# Environment variables
 .env
+.env.*
+!.env*.example
 .envrc
 
-# Dependency directories
+# Dependencies
 node_modules
 .pnpm-store
 
-# Test directories
+# Generated files
 coverage
-
-# Build directories
 dist
-
-# Optional eslint cache
 .eslintcache
 
-# Jetbrains IDEs
-.idea/
-
-# macOS folder attributes
+# Editor and system files
+.idea
 .DS_Store

@@ -1,8 +1,6 @@
 name: CI
 
-on:
-  pull_request:
-    types: [opened, synchronize, reopened] # Trigger workflow on PR creation, reopening and when a commit is pushed.
+on: pull_request
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
