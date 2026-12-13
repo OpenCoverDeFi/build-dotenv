@@ -17,7 +17,7 @@
     "type": "git",
     "url": "git+https://github.com/OpenCoverDeFi/build-dotenv.git"
   },
-  "license": "UNLICENSED",
+  "license": "MIT",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "lint": "eslint --max-warnings=0 . && prettier --check .",
