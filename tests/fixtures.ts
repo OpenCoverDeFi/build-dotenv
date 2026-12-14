@@ -90,6 +90,8 @@ export async function localSsm(
     vi.stubEnv('AWS_MAX_ATTEMPTS', '1'); // The package's three attempts win.
     vi.stubEnv('AWS_ENDPOINT_URL_SSM', `http://127.0.0.1:${String((ssm.address() as AddressInfo).port)}`);
     vi.stubEnv('AWS_REGION', 'eu-west-1');
+    vi.stubEnv('AWS_PROFILE', undefined); // Which would skip the credentials below
+    vi.stubEnv('AWS_EC2_METADATA_DISABLED', 'true');
     vi.stubEnv('AWS_ACCESS_KEY_ID', 'fake');
     vi.stubEnv('AWS_SECRET_ACCESS_KEY', 'fake');
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -126,7 +128,10 @@ export async function runCli(
 ): Promise<Readonly<{ exitCode: number; stdout: string; stderr: string }>> {
     const stdout = vi.spyOn(console, 'log').mockReset().mockReturnValue();
     const stderr = vi.spyOn(console, 'error').mockReset().mockReturnValue();
-    const exit = vi.spyOn(process, 'exit').mockReturnValue(undefined as never);
+    const exit = vi
+        .spyOn(process, 'exit')
+        .mockReset()
+        .mockReturnValue(undefined as never);
 
     vi.spyOn(process, 'cwd').mockReturnValue(dir);
     vi.spyOn(process, 'argv', 'get').mockReturnValue(['node', 'build-dotenv', ...args]);
