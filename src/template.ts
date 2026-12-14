@@ -10,8 +10,9 @@ import type { SsmParameter, Template, Variables } from './types.js';
 const SSM_PREFIX = 'ssm:';
 const SSM_BATCH_SIZE = 10; // The most names one GetParameters call takes.
 
-// SSM answers in well under a second. An attempt without an answer in 10 s is tried again on a new connection, and the
-// whole fetch gives up after 25 s, during the third attempt, so that a hung SSM cannot hold a deploy.
+// SSM answers in well under a second. An attempt that has not started to answer in 10 s is tried again on a new
+// connection, and the whole fetch, credential lookup included, gives up after 25 s, during the third attempt, so that a
+// hung SSM cannot hold a deploy.
 const SSM_ATTEMPT_TIMEOUT_MS = 10_000;
 const SSM_TIMEOUT_MS = 25_000;
 
@@ -81,8 +82,9 @@ async function fetchParameters(
 
         return new Map(results.flatMap(({ Parameters = [] }) => Parameters.map(({ Name, Value }) => [Name, Value])));
     } catch (error) {
-        // The SDK gives up before the deadline when an attempt failed fast or its retry quota is spent.
-        throw error instanceof Error && error.name === 'TimeoutError' ? timeout : error;
+        // The SDK gives up before the deadline when an attempt failed fast or its retry quota is spent. It calls a reset
+        // connection a TimeoutError too, but with its own code.
+        throw (error as NodeJS.ErrnoException).code === 'ETIMEDOUT' ? timeout : error;
     } finally {
         clearTimeout(timer);
     }

@@ -139,6 +139,19 @@ describe('an SSM that does not answer', () => {
         await expect(run).resolves.toEqual({ exitCode: 1, stdout: '', stderr: timedOut });
         expect(readDotenv(dir)).toBe('old');
     });
+
+    it('reports a reset connection as it is', async () => {
+        const dir = createProject(anySchema, { '.env.example': 'A=ssm:a\n', '.env': 'old' });
+        const requests = await localSsm(dir, (response) => {
+            response.socket?.destroy();
+        });
+        const run = runCli(dir);
+
+        await advanceThroughAttempts(requests, [1000, 1000, 1000]);
+
+        await expect(run).resolves.toEqual({ exitCode: 1, stdout: '', stderr: 'TimeoutError: socket hang up' });
+        expect(readDotenv(dir)).toBe('old');
+    });
 });
 
 describe('the variables', () => {
