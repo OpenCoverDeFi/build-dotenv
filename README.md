@@ -23,10 +23,10 @@ import { defineConfig, pnpmAuth } from '@OpenCoverDeFi/build-dotenv';
 import { z } from 'zod';
 
 export default defineConfig({
-  product: 'tx',
+  product: 'app',
   schema: z.object({
     POSTGRES_URL: z.string().min(1),
-    ALCHEMY_API_KEY: z.string().min(1),
+    API_KEY: z.string().min(1),
   }),
   derived: pnpmAuth,
 });
@@ -47,10 +47,10 @@ const derived = (variables) => ({
 });
 
 export default defineConfig({
-  product: 'tx',
+  product: 'app',
   environments: {
     dev: { schema, derived },
-    prod: { schema: schema.extend({ BLUE_TARGET_GROUP: z.string().min(1) }), derived },
+    prod: { schema: schema.extend({ API_URL: z.string().url() }), derived },
   },
 });
 ```
@@ -64,12 +64,12 @@ export default defineConfig({
 
 ```sh
 GITHUB_TOKEN=ssm:github-token
-ALCHEMY_API_KEY=ssm:alchemy-api-key
+API_KEY=ssm:api-key
 POSTGRES_USER=x
-POSTGRES_URL="postgres://${POSTGRES_USER}@postgres/insurance"
+POSTGRES_URL="postgres://${POSTGRES_USER}@postgres/app"
 ```
 
-A value that starts with `ssm:` is the name of a secret: with the product `tx`, `ssm:github-token` is the SSM parameter `tx-github-token`. Everything else is written as it is. Every value is on one line.
+A value that starts with `ssm:` is the name of a secret: with the product `app`, `ssm:github-token` is the SSM parameter `app-github-token`. Everything else is written as it is. Every value is on one line.
 
 ## Run
 
