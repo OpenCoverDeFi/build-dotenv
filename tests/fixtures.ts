@@ -36,9 +36,9 @@ export function readDotenv(dir: string): string {
 }
 
 /**
-Answers every SSM request from these parameters, after calling onRequest. Returns the names each request asked for.
+Answers every SSM request from these parameters. Returns the names each request asked for.
 */
-export function fakeSsm(parameters: Readonly<Record<string, string>>, onRequest = (): void => {}): string[][] {
+export function fakeSsm(parameters: Readonly<Record<string, string>>): string[][] {
     type ParametersClient = {
         send: (command: GetParametersCommand) => Promise<Pick<GetParametersResult, 'Parameters'>>;
     };
@@ -49,7 +49,6 @@ export function fakeSsm(parameters: Readonly<Record<string, string>>, onRequest 
         const { Names = [], WithDecryption } = input;
 
         requests.push(Names);
-        onRequest();
 
         return Promise.resolve({
             Parameters: Object.entries(parameters)

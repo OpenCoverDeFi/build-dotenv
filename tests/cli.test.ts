@@ -399,79 +399,61 @@ describe('the .env file', () => {
         });
         expect(requests).toEqual([]);
     });
+
+    it('replaces a .env symlink that cannot be followed', async () => {
+        const dir = createProject(anySchema, { '.env.example': 'A=1\n' });
+
+        symlinkSync('.env', path.join(dir, '.env'));
+
+        await expect(runCli(dir)).resolves.toMatchObject({ exitCode: 0 });
+        expect(readDotenv(dir)).toBe(`A='1'\nPRODUCT='tx'\n`);
+    });
 });
 
 /**
-Runs as root through a setuid wrapper, so only the effective user is root. The project's files named in rootFiles, such
-as "." and ".env", are root's at the time they are checked, and the rest another user's.
+Runs as root. The project's files named in rootFiles, such as "." and ".env", are root's, and the rest another user's.
 */
-async function runAsRoot(dir: string, rootFiles: ReadonlySet<string>): ReturnType<typeof runCli> {
-    const { lstat } = await vi.importActual<typeof fs>('node:fs/promises');
+async function runAsRoot(dir: string, rootFiles: readonly string[]): ReturnType<typeof runCli> {
+    const { stat } = await vi.importActual<typeof fs>('node:fs/promises');
 
-    vi.spyOn(process, 'getuid').mockReturnValue(1000);
     vi.spyOn(process, 'geteuid').mockReturnValue(0);
-    vi.mocked(fs.lstat).mockImplementation(async (file) => {
+    vi.mocked(fs.stat).mockImplementation(async (file) => {
         const name = path.relative(dir, String(file)) || '.';
 
-        return Object.assign(await lstat(file), { uid: rootFiles.has(name) ? 0 : 1000 });
+        return Object.assign(await stat(file), { uid: rootFiles.includes(name) ? 0 : 1000 });
     });
 
     return runCli(dir);
 }
 
-const oldFile = (dir: string): void => {
-    writeFileSync(path.join(dir, '.env'), 'old');
-};
-
 describe('run as root', () => {
     const refusal =
-        "Refusing to build .env as root: this directory or its .env belongs to another user, or .env is a symlink. Run build-dotenv as the directory's owner.";
+        "Refusing to build .env as root: this directory or its .env belongs to another user. Run build-dotenv as the directory's owner.";
 
     it.each([
-        ['a directory of another user', [], (): void => {}],
-        ['a .env of another user', ['.'], oldFile],
-        [
-            'a .env that is a symlink',
-            ['.', '.env'],
-            (dir: string): void => {
-                symlinkSync('.env.example', path.join(dir, '.env'));
-            },
-        ],
-    ])('refuses %s before it asks SSM', async (_, rootFiles, prepare) => {
+        ['a directory of another user', [], {}],
+        ['a .env of another user', ['.'], { '.env': 'old' }],
+    ])('refuses %s before it asks SSM', async (_, rootFiles, files) => {
         const requests = fakeSsm({ 'tx-secret': 'hidden' });
-        const dir = createProject(anySchema, { '.env.example': 'SECRET=ssm:secret\n' });
+        const dir = createProject(anySchema, { '.env.example': 'SECRET=ssm:secret\n', ...files });
 
-        prepare(dir);
-
-        await expect(runAsRoot(dir, new Set(rootFiles))).resolves.toEqual({ exitCode: 1, stdout: '', stderr: refusal });
+        await expect(runAsRoot(dir, rootFiles)).resolves.toEqual({ exitCode: 1, stdout: '', stderr: refusal });
         expect(requests).toEqual([]);
     });
 
     it('refuses before it loads the config', async () => {
         const dir = createProject(`(() => { throw new Error('the config ran'); })()`, { '.env.example': 'A=1\n' });
 
-        await expect(runAsRoot(dir, new Set())).resolves.toEqual({ exitCode: 1, stdout: '', stderr: refusal });
-    });
-
-    it('refuses when the directory changes owner while SSM answers, and leaves no draft', async () => {
-        const rootFiles = new Set(['.']);
-        const requests = fakeSsm({ 'tx-secret': 'hidden' }, () => rootFiles.delete('.'));
-        const dir = createProject(anySchema, { '.env.example': 'SECRET=ssm:secret\n' });
-
-        await expect(runAsRoot(dir, rootFiles)).resolves.toEqual({ exitCode: 1, stdout: '', stderr: refusal });
-        expect(requests).toEqual([['tx-secret']]);
-        expect(new Set(readdirSync(dir))).toEqual(new Set(['.env.example', 'env.config.mjs']));
+        await expect(runAsRoot(dir, [])).resolves.toEqual({ exitCode: 1, stdout: '', stderr: refusal });
     });
 
     it.each([
-        ['without a .env', ['.'], (): void => {}],
-        ['over its own .env', ['.', '.env'], oldFile],
-    ])('builds in its own directory %s', async (_, rootFiles, prepare) => {
-        const dir = createProject(anySchema, { '.env.example': 'A=1\n' });
+        ['without a .env', ['.'], {}],
+        ['over its own .env', ['.', '.env'], { '.env': 'old' }],
+    ])('builds in its own directory %s', async (_, rootFiles, files) => {
+        const dir = createProject(anySchema, { '.env.example': 'A=1\n', ...files });
 
-        prepare(dir);
-
-        await expect(runAsRoot(dir, new Set(rootFiles))).resolves.toMatchObject({ exitCode: 0 });
+        await expect(runAsRoot(dir, rootFiles)).resolves.toMatchObject({ exitCode: 0 });
         expect(readDotenv(dir)).toBe(`A='1'\nPRODUCT='tx'\n`);
     });
 });

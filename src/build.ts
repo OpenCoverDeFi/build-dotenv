@@ -4,7 +4,7 @@ import type { SSMClient } from '@aws-sdk/client-ssm';
 import { z } from 'zod';
 
 import { loadConfig, selectEnvironment } from './config.js';
-import { checkDotenvTarget, writeDotenv } from './dotenv.js';
+import { checkDotenv, writeDotenv } from './dotenv.js';
 import { BuildDotenvError } from './errors.js';
 import { readTemplate, resolveTemplate } from './template.js';
 import type { Variables } from './types.js';
@@ -57,7 +57,7 @@ function addVariables(variables: Variables, added: Variables): Variables {
 Builds the .env in a directory and returns the name of the template it used.
 */
 export async function buildDotenv(dir: string, environmentName?: string, ssmClient?: SSMClient): Promise<string> {
-    await checkDotenvTarget(dir);
+    await checkDotenv(dir);
 
     const config = await loadConfig(dir);
     const { environment, templateFile } = selectEnvironment(config, environmentName);
