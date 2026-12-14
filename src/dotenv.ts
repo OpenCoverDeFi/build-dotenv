@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { rename, rm, writeFile } from 'node:fs/promises';
+import type { Stats } from 'node:fs';
+import { lstat, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { BuildDotenvError } from './errors.js';
@@ -23,6 +24,41 @@ function formatLine(name: string, value: string): string {
     }
 
     return `${name}='${value}'\n`;
+}
+
+async function lstatIfAny(file: string): Promise<Stats | undefined> {
+    try {
+        return await lstat(file);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+            return;
+        }
+
+        throw error;
+    }
+}
+
+/**
+Refuses a .env that the build would replace badly. As root, it would leave a .env that only root can read, which the
+owner's crons cannot.
+*/
+export async function checkDotenvTarget(dir: string): Promise<void> {
+    const dotenv = await lstatIfAny(path.join(dir, '.env'));
+
+    // Windows has no process.getuid.
+    if (typeof process.getuid === 'function' && process.getuid() === 0) {
+        const { uid } = await lstat(dir);
+
+        if (uid !== 0 || dotenv?.isSymbolicLink() || (dotenv?.uid ?? 0) !== 0) {
+            throw new BuildDotenvError(
+                "Refusing to build .env as root: this directory or its .env belongs to another user, or .env is a symlink. Run build-dotenv as the directory's owner."
+            );
+        }
+    }
+
+    if (dotenv?.isDirectory()) {
+        throw new BuildDotenvError('.env is a directory. Remove it, then run build-dotenv again.');
+    }
 }
 
 /**

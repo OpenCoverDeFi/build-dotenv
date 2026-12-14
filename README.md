@@ -80,6 +80,8 @@ pnpm build-dotenv prod
 
 It prints the template it used, e.g. `.env created from .env.prod.example`. A config with one environment ignores the name. The AWS region and credentials come from the usual places, such as `AWS_PROFILE`.
 
+Run it as the owner of the project's directory. As root, it stops before it fetches anything when the directory or its `.env` belongs to another user, or `.env` is a symlink: the new `.env` would be root's, and the owner's crons could not read it. It also stops when `.env` is a directory.
+
 The new `.env`:
 
 - has the template's variables in the template's order, then `PRODUCT`, then the derived ones. Setting a variable twice is an error, and so is a name that bash cannot use, such as `FOO-BAR`.
