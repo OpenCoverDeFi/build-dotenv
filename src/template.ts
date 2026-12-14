@@ -11,8 +11,8 @@ const SSM_PREFIX = 'ssm:';
 const SSM_BATCH_SIZE = 10; // The most names one GetParameters call takes.
 
 // SSM answers in well under a second. An attempt that has not started to answer in 10 s is tried again on a new
-// connection, and the whole fetch, credential lookup included, gives up after 25 s, during the third attempt, so that a
-// hung SSM cannot hold a deploy.
+// connection, up to three attempts in all, and the whole fetch, credential lookup included, gives up after 25 s, so that
+// a hung SSM cannot hold a deploy.
 const SSM_ATTEMPT_TIMEOUT_MS = 10_000;
 const SSM_TIMEOUT_MS = 25_000;
 
@@ -62,7 +62,7 @@ async function fetchParameters(
         names.slice(index * SSM_BATCH_SIZE, (index + 1) * SSM_BATCH_SIZE)
     );
     const timeout = new BuildDotenvError(
-        `SSM did not answer in time: ${String(SSM_ATTEMPT_TIMEOUT_MS / 1000)} s per attempt, ${String(SSM_TIMEOUT_MS / 1000)} s in all`
+        `Timed out fetching the SSM parameters: ${String(SSM_ATTEMPT_TIMEOUT_MS / 1000)} s per attempt, ${String(SSM_TIMEOUT_MS / 1000)} s in all, credential lookup included`
     );
     let timer: NodeJS.Timeout | undefined;
     // Rejects on its own, as a stuck credential lookup or response would not notice an abort signal.
