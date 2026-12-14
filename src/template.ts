@@ -60,11 +60,14 @@ async function fetchParameters(
     const batches = Array.from({ length: Math.ceil(names.length / SSM_BATCH_SIZE) }, (_, index) =>
         names.slice(index * SSM_BATCH_SIZE, (index + 1) * SSM_BATCH_SIZE)
     );
+    const timeout = new BuildDotenvError(
+        `SSM did not answer in time: ${String(SSM_ATTEMPT_TIMEOUT_MS / 1000)} s per attempt, ${String(SSM_TIMEOUT_MS / 1000)} s in all`
+    );
     let timer: NodeJS.Timeout | undefined;
     // Rejects on its own, as a stuck credential lookup or response would not notice an abort signal.
     const timedOut = new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
-            reject(new BuildDotenvError(`SSM did not answer within ${String(SSM_TIMEOUT_MS / 1000)} s`));
+            reject(timeout);
         }, SSM_TIMEOUT_MS);
     });
 
@@ -77,6 +80,9 @@ async function fetchParameters(
         ]);
 
         return new Map(results.flatMap(({ Parameters = [] }) => Parameters.map(({ Name, Value }) => [Name, Value])));
+    } catch (error) {
+        // The SDK gives up before the deadline when an attempt failed fast or its retry quota is spent.
+        throw error instanceof Error && error.name === 'TimeoutError' ? timeout : error;
     } finally {
         clearTimeout(timer);
     }

@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process';
-import { once } from 'node:events';
 import {
     chmodSync,
     linkSync,
@@ -11,15 +10,12 @@ import {
     writeFileSync,
 } from 'node:fs';
 import * as fs from 'node:fs/promises';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 
-import { SSMClient } from '@aws-sdk/client-ssm';
 import { parse } from 'dotenv';
-import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { createProject, fakeSsm, readDotenv, runCli } from './fixtures.js';
+import { advanceThroughAttempts, createProject, fakeSsm, localSsm, readDotenv, runCli } from './fixtures.js';
 
 vi.mock('node:fs/promises', { spy: true });
 
@@ -111,45 +107,36 @@ describe('fetching secrets', () => {
             stderr: 'SSM parameters not found: B (tx-lost), C (tx-gone)',
         });
     });
+});
 
-    it('tries an SSM that never answers three times, gives up after 25 s and keeps the old file', async () => {
+describe('an SSM that does not answer', () => {
+    const timedOut = 'SSM did not answer in time: 10 s per attempt, 25 s in all';
+
+    it('tries three times, gives up after 25 s and keeps the old file', async () => {
         const dir = createProject(anySchema, { '.env.example': 'A=ssm:a\n', '.env': 'old' });
-        let requests = 0;
-        // Counts every request and never answers.
-        const silentSsm = createServer(() => {
-            requests += 1;
+        const requests = await localSsm(dir, () => {
+            // Never answers.
         });
-
-        await once(silentSsm.listen(0, '127.0.0.1'), 'listening');
-        onTestFinished(() => {
-            silentSsm.closeAllConnections();
-            silentSsm.close();
-        });
-
-        vi.spyOn(SSMClient.prototype, 'send').mockRestore();
-        vi.stubEnv('AWS_CONFIG_FILE', path.join(dir, 'no-config'));
-        vi.stubEnv('AWS_SHARED_CREDENTIALS_FILE', path.join(dir, 'no-credentials'));
-        vi.stubEnv('AWS_IGNORE_CONFIGURED_ENDPOINT_URLS', undefined);
-        vi.stubEnv('AWS_MAX_ATTEMPTS', '1'); // The package's three attempts win.
-        vi.stubEnv('AWS_ENDPOINT_URL_SSM', `http://127.0.0.1:${String((silentSsm.address() as AddressInfo).port)}`);
-        vi.stubEnv('AWS_REGION', 'eu-west-1');
-        vi.stubEnv('AWS_ACCESS_KEY_ID', 'fake');
-        vi.stubEnv('AWS_SECRET_ACCESS_KEY', 'fake');
-        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-        onTestFinished(() => {
-            vi.useRealTimers();
-        });
-
         const run = runCli(dir);
 
-        for (const attempt of [1, 2, 3]) {
-            await vi.waitFor(() => {
-                expect(requests).toBe(attempt);
-            });
-            await vi.advanceTimersByTimeAsync(attempt < 3 ? 10_000 : 5000);
-        }
+        await advanceThroughAttempts(requests, [10_000, 10_000, 5000]);
 
-        await expect(run).resolves.toEqual({ exitCode: 1, stdout: '', stderr: 'SSM did not answer within 25 s' });
+        await expect(run).resolves.toEqual({ exitCode: 1, stdout: '', stderr: timedOut });
+        expect(readDotenv(dir)).toBe('old');
+    });
+
+    it('says so when the attempts run out before 25 s', async () => {
+        const dir = createProject(anySchema, { '.env.example': 'A=ssm:a\n', '.env': 'old' });
+        const requests = await localSsm(dir, (response, request) => {
+            if (request === 1) {
+                response.writeHead(500).end();
+            }
+        });
+        const run = runCli(dir);
+
+        await advanceThroughAttempts(requests, [1000, 10_000, 10_000]);
+
+        await expect(run).resolves.toEqual({ exitCode: 1, stdout: '', stderr: timedOut });
         expect(readDotenv(dir)).toBe('old');
     });
 });
