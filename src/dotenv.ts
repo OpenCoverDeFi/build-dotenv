@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Stats } from 'node:fs';
-import { lstat, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { BuildDotenvError } from './errors.js';
@@ -26,9 +26,9 @@ function formatLine(name: string, value: string): string {
     return `${name}='${value}'\n`;
 }
 
-async function lstatIfAny(file: string): Promise<Stats | undefined> {
+async function ifExists(read: Promise<Stats>): Promise<Stats | undefined> {
     try {
-        return await lstat(file);
+        return await read;
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
             return;
@@ -43,10 +43,11 @@ Refuses a .env that the build would replace badly. As root, it would leave a .en
 owner's crons cannot.
 */
 export async function checkDotenvTarget(dir: string): Promise<void> {
-    const dotenv = await lstatIfAny(path.join(dir, '.env'));
+    const file = path.join(dir, '.env');
+    const dotenv = await ifExists(lstat(file));
 
-    // Windows has no process.getuid.
-    if (typeof process.getuid === 'function' && process.getuid() === 0) {
+    // The effective user, so a setuid wrapper is root too. Windows has no process.geteuid.
+    if (typeof process.geteuid === 'function' && process.geteuid() === 0) {
         const { uid } = await lstat(dir);
 
         if (uid !== 0 || dotenv?.isSymbolicLink() || (dotenv?.uid ?? 0) !== 0) {
@@ -56,14 +57,18 @@ export async function checkDotenvTarget(dir: string): Promise<void> {
         }
     }
 
-    if (dotenv?.isDirectory()) {
+    // Stat follows a symlink, so a symlink to a directory counts too.
+    const target = await ifExists(stat(file));
+
+    if (target?.isDirectory()) {
         throw new BuildDotenvError('.env is a directory. Remove it, then run build-dotenv again.');
     }
 }
 
 /**
 Writes a new private file and renames it over the old .env. Writing into the old one would fail, as it is read-only,
-and would show the secrets to whoever can read it.
+and would show the secrets to whoever can read it. The target is checked again just before the rename, as its owner
+could have changed while SSM answered.
 */
 export async function writeDotenv(dir: string, variables: Variables): Promise<void> {
     const text = Object.entries(variables)
@@ -73,6 +78,7 @@ export async function writeDotenv(dir: string, variables: Variables): Promise<vo
 
     try {
         await writeFile(draft, text, { mode: 0o400 });
+        await checkDotenvTarget(dir);
         await rename(draft, path.join(dir, '.env'));
     } catch (error) {
         await rm(draft, { force: true });

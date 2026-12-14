@@ -372,11 +372,25 @@ describe('the .env file', () => {
         expect(new Set(readdirSync(dir))).toEqual(new Set(['.env.example', 'env.config.mjs']));
     });
 
-    it('refuses a .env that is a directory before it asks SSM', async () => {
+    it.each([
+        [
+            'a directory',
+            (dir: string): void => {
+                mkdirSync(path.join(dir, '.env'));
+            },
+        ],
+        [
+            'a symlink to a directory',
+            (dir: string): void => {
+                mkdirSync(path.join(dir, 'folder'));
+                symlinkSync('folder', path.join(dir, '.env'));
+            },
+        ],
+    ])('refuses a .env that is %s before it asks SSM', async (_, prepare) => {
         const requests = fakeSsm({ 'tx-secret': 'hidden' });
         const dir = createProject(anySchema, { '.env.example': 'SECRET=ssm:secret\n' });
 
-        mkdirSync(path.join(dir, '.env'));
+        prepare(dir);
 
         await expect(runCli(dir)).resolves.toEqual({
             exitCode: 1,
@@ -388,16 +402,19 @@ describe('the .env file', () => {
 });
 
 /**
-Runs as root, with these files of the project owned by root and the rest by another user.
+Runs as root through a setuid wrapper, so only the effective user is root. The project's files named in rootFiles, such
+as "." and ".env", are root's at the time they are checked, and the rest another user's.
 */
-async function runAsRoot(dir: string, rootFiles: readonly string[]): ReturnType<typeof runCli> {
+async function runAsRoot(dir: string, rootFiles: ReadonlySet<string>): ReturnType<typeof runCli> {
     const { lstat } = await vi.importActual<typeof fs>('node:fs/promises');
-    const rootPaths = new Set(rootFiles.map((file) => path.join(dir, file)));
 
-    vi.spyOn(process, 'getuid').mockReturnValue(0);
-    vi.mocked(fs.lstat).mockImplementation(async (file) =>
-        Object.assign(await lstat(file), { uid: rootPaths.has(String(file)) ? 0 : 1000 })
-    );
+    vi.spyOn(process, 'getuid').mockReturnValue(1000);
+    vi.spyOn(process, 'geteuid').mockReturnValue(0);
+    vi.mocked(fs.lstat).mockImplementation(async (file) => {
+        const name = path.relative(dir, String(file)) || '.';
+
+        return Object.assign(await lstat(file), { uid: rootFiles.has(name) ? 0 : 1000 });
+    });
 
     return runCli(dir);
 }
@@ -426,8 +443,24 @@ describe('run as root', () => {
 
         prepare(dir);
 
-        await expect(runAsRoot(dir, rootFiles)).resolves.toEqual({ exitCode: 1, stdout: '', stderr: refusal });
+        await expect(runAsRoot(dir, new Set(rootFiles))).resolves.toEqual({ exitCode: 1, stdout: '', stderr: refusal });
         expect(requests).toEqual([]);
+    });
+
+    it('refuses before it loads the config', async () => {
+        const dir = createProject(`(() => { throw new Error('the config ran'); })()`, { '.env.example': 'A=1\n' });
+
+        await expect(runAsRoot(dir, new Set())).resolves.toEqual({ exitCode: 1, stdout: '', stderr: refusal });
+    });
+
+    it('refuses when the directory changes owner while SSM answers, and leaves no draft', async () => {
+        const rootFiles = new Set(['.']);
+        const requests = fakeSsm({ 'tx-secret': 'hidden' }, () => rootFiles.delete('.'));
+        const dir = createProject(anySchema, { '.env.example': 'SECRET=ssm:secret\n' });
+
+        await expect(runAsRoot(dir, rootFiles)).resolves.toEqual({ exitCode: 1, stdout: '', stderr: refusal });
+        expect(requests).toEqual([['tx-secret']]);
+        expect(new Set(readdirSync(dir))).toEqual(new Set(['.env.example', 'env.config.mjs']));
     });
 
     it.each([
@@ -438,7 +471,7 @@ describe('run as root', () => {
 
         prepare(dir);
 
-        await expect(runAsRoot(dir, rootFiles)).resolves.toMatchObject({ exitCode: 0 });
+        await expect(runAsRoot(dir, new Set(rootFiles))).resolves.toMatchObject({ exitCode: 0 });
         expect(readDotenv(dir)).toBe(`A='1'\nPRODUCT='tx'\n`);
     });
 });

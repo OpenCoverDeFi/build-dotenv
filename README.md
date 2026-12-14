@@ -80,7 +80,7 @@ pnpm build-dotenv prod
 
 It prints the template it used, e.g. `.env created from .env.prod.example`. A config with one environment ignores the name. The AWS region and credentials come from the usual places, such as `AWS_PROFILE`.
 
-Run it as the owner of the project's directory. As root, it stops before it fetches anything when the directory or its `.env` belongs to another user, or `.env` is a symlink: the new `.env` would be root's, and the owner's crons could not read it. It also stops when `.env` is a directory.
+Run it as the owner of the project's directory. As root, including through a setuid wrapper, it stops before it loads the config or fetches anything when the directory or its `.env` belongs to another user, or `.env` is a symlink: the new `.env` would be root's, and the owner's crons could not read it. It checks again just before it replaces `.env`, in case the owner changed while SSM answered. For any user, it also stops when `.env` is a directory or a symlink to one.
 
 The new `.env`:
 
