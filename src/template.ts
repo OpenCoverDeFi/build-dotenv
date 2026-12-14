@@ -62,7 +62,7 @@ async function fetchParameters(
         names.slice(index * SSM_BATCH_SIZE, (index + 1) * SSM_BATCH_SIZE)
     );
     const timeout = new BuildDotenvError(
-        `Timed out fetching the SSM parameters: ${String(SSM_ATTEMPT_TIMEOUT_MS / 1000)} s per attempt, ${String(SSM_TIMEOUT_MS / 1000)} s in all, credential lookup included`
+        `Timed out fetching the SSM parameters, with limits of ${String(SSM_ATTEMPT_TIMEOUT_MS / 1000)} s per attempt and ${String(SSM_TIMEOUT_MS / 1000)} s in all, credential lookup included`
     );
     let timer: NodeJS.Timeout | undefined;
     // Rejects on its own, as a stuck credential lookup or response would not notice an abort signal.

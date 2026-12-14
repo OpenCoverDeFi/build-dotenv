@@ -65,7 +65,7 @@ export function fakeSsm(parameters: Readonly<Record<string, string>>): string[][
 
 /**
 Points the real SSM client at a local server, which answers request number `request` with `answer`, and fakes the
-timers. Returns the number of requests so far.
+timers. Returns the number of requests so far. A test can also make the server its instance metadata service.
 */
 export async function localSsm(
     dir: string,
@@ -103,7 +103,7 @@ export async function localSsm(
 }
 
 /**
-Waits for each attempt to reach SSM, then moves the clock on by its wait.
+Waits for each attempt to reach the server, then moves the clock on by its wait.
 */
 export async function advanceThroughAttempts(requests: () => number, waits: readonly number[]): Promise<void> {
     for (const [index, wait] of waits.entries()) {

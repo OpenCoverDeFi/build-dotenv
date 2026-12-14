@@ -110,7 +110,8 @@ describe('fetching secrets', () => {
 });
 
 describe('an SSM that does not answer', () => {
-    const timedOut = 'Timed out fetching the SSM parameters: 10 s per attempt, 25 s in all, credential lookup included';
+    const timedOut =
+        'Timed out fetching the SSM parameters, with limits of 10 s per attempt and 25 s in all, credential lookup included';
 
     it('tries three times, gives up after 25 s and keeps the old file', async () => {
         const dir = createProject(anySchema, { '.env.example': 'A=ssm:a\n', '.env': 'old' });
@@ -142,14 +143,24 @@ describe('an SSM that does not answer', () => {
 
     it('counts a pending credential lookup on EC2 against the 25 s', async () => {
         const dir = createProject(anySchema, { '.env.example': 'A=ssm:a\n', '.env': 'old' });
-        const requests = await localSsm(dir, () => {
-            // Never answers, here as the instance metadata service. The fake clock reaches 25 s before the SDK's own 1 s
-            // timeout, which runs on real time; a metadata server that trickles bytes would outlast that timeout.
+        const asked: string[] = [];
+        const requests = await localSsm(dir, ({ req }) => {
+            // Never answers, here as the instance metadata service. The fake clock reaches 25 s before the SDK's own two
+            // 1 s timeouts, which run on real time; a metadata server that trickles bytes would outlast them.
+            asked.push(`${req.method ?? ''} ${req.url ?? ''}`);
         });
 
-        vi.stubEnv('AWS_ACCESS_KEY_ID', undefined);
-        vi.stubEnv('AWS_SECRET_ACCESS_KEY', undefined);
-        vi.stubEnv('AWS_EC2_METADATA_DISABLED', undefined);
+        for (const name of [
+            'AWS_ACCESS_KEY_ID',
+            'AWS_SECRET_ACCESS_KEY',
+            'AWS_CONTAINER_CREDENTIALS_FULL_URI',
+            'AWS_CONTAINER_CREDENTIALS_RELATIVE_URI',
+            'AWS_WEB_IDENTITY_TOKEN_FILE',
+            'AWS_EC2_METADATA_DISABLED',
+        ]) {
+            vi.stubEnv(name, undefined);
+        }
+
         vi.stubEnv('AWS_EC2_METADATA_SERVICE_ENDPOINT', process.env['AWS_ENDPOINT_URL_SSM']);
 
         const run = runCli(dir);
@@ -157,6 +168,7 @@ describe('an SSM that does not answer', () => {
         await advanceThroughAttempts(requests, [25_000]);
 
         await expect(run).resolves.toEqual({ exitCode: 1, stdout: '', stderr: timedOut });
+        expect(asked).toEqual(['PUT /latest/api/token']);
         expect(readDotenv(dir)).toBe('old');
     });
 
