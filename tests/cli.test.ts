@@ -1,5 +1,14 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, linkSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+    chmodSync,
+    linkSync,
+    mkdirSync,
+    readdirSync,
+    readFileSync,
+    statSync,
+    symlinkSync,
+    writeFileSync,
+} from 'node:fs';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -357,10 +366,95 @@ describe('the .env file', () => {
     it('leaves no draft behind when it cannot replace .env', async () => {
         const dir = createProject(anySchema, { '.env.example': 'A=1\n' });
 
-        mkdirSync(path.join(dir, '.env'));
+        vi.mocked(fs.rename).mockRejectedValueOnce(new Error('cannot rename'));
 
         await expect(runCli(dir)).resolves.toMatchObject({ exitCode: 1 });
-        expect(new Set(readdirSync(dir))).toEqual(new Set(['.env', '.env.example', 'env.config.mjs']));
+        expect(new Set(readdirSync(dir))).toEqual(new Set(['.env.example', 'env.config.mjs']));
+    });
+
+    it.each([
+        [
+            'a directory',
+            (dir: string): void => {
+                mkdirSync(path.join(dir, '.env'));
+            },
+        ],
+        [
+            'a symlink to a directory',
+            (dir: string): void => {
+                mkdirSync(path.join(dir, 'folder'));
+                symlinkSync('folder', path.join(dir, '.env'));
+            },
+        ],
+    ])('refuses a .env that is %s before it asks SSM', async (_, prepare) => {
+        const requests = fakeSsm({ 'tx-secret': 'hidden' });
+        const dir = createProject(anySchema, { '.env.example': 'SECRET=ssm:secret\n' });
+
+        prepare(dir);
+
+        await expect(runCli(dir)).resolves.toEqual({
+            exitCode: 1,
+            stdout: '',
+            stderr: '.env is a directory. Remove it, then run build-dotenv again.',
+        });
+        expect(requests).toEqual([]);
+    });
+
+    it('replaces a .env symlink that cannot be followed', async () => {
+        const dir = createProject(anySchema, { '.env.example': 'A=1\n' });
+
+        symlinkSync('.env', path.join(dir, '.env'));
+
+        await expect(runCli(dir)).resolves.toMatchObject({ exitCode: 0 });
+        expect(readDotenv(dir)).toBe(`A='1'\nPRODUCT='tx'\n`);
+    });
+});
+
+/**
+Runs as root. The project's files named in rootFiles, such as "." and ".env", are root's, and the rest another user's.
+*/
+async function runAsRoot(dir: string, rootFiles: readonly string[]): ReturnType<typeof runCli> {
+    const { stat } = await vi.importActual<typeof fs>('node:fs/promises');
+
+    vi.spyOn(process, 'geteuid').mockReturnValue(0);
+    vi.mocked(fs.stat).mockImplementation(async (file) => {
+        const name = path.relative(dir, String(file)) || '.';
+
+        return Object.assign(await stat(file), { uid: rootFiles.includes(name) ? 0 : 1000 });
+    });
+
+    return runCli(dir);
+}
+
+describe('run as root', () => {
+    const refusal =
+        "Refusing to build .env as root: this directory or its .env belongs to another user. Run build-dotenv as the directory's owner.";
+
+    it.each([
+        ['a directory of another user', [], {}],
+        ['a .env of another user', ['.'], { '.env': 'old' }],
+    ])('refuses %s before it asks SSM', async (_, rootFiles, files) => {
+        const requests = fakeSsm({ 'tx-secret': 'hidden' });
+        const dir = createProject(anySchema, { '.env.example': 'SECRET=ssm:secret\n', ...files });
+
+        await expect(runAsRoot(dir, rootFiles)).resolves.toEqual({ exitCode: 1, stdout: '', stderr: refusal });
+        expect(requests).toEqual([]);
+    });
+
+    it('refuses before it loads the config', async () => {
+        const dir = createProject(`(() => { throw new Error('the config ran'); })()`, { '.env.example': 'A=1\n' });
+
+        await expect(runAsRoot(dir, [])).resolves.toEqual({ exitCode: 1, stdout: '', stderr: refusal });
+    });
+
+    it.each([
+        ['without a .env', ['.'], {}],
+        ['over its own .env', ['.', '.env'], { '.env': 'old' }],
+    ])('builds in its own directory %s', async (_, rootFiles, files) => {
+        const dir = createProject(anySchema, { '.env.example': 'A=1\n', ...files });
+
+        await expect(runAsRoot(dir, rootFiles)).resolves.toMatchObject({ exitCode: 0 });
+        expect(readDotenv(dir)).toBe(`A='1'\nPRODUCT='tx'\n`);
     });
 });
 
