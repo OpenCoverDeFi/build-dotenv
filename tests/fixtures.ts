@@ -74,6 +74,7 @@ export async function runCli(
 ): Promise<Readonly<{ exitCode: number; stdout: string; stderr: string }>> {
     const stdout = vi.spyOn(console, 'log').mockReset().mockReturnValue();
     const stderr = vi.spyOn(console, 'error').mockReset().mockReturnValue();
+    const exit = vi.spyOn(process, 'exit').mockReturnValue(undefined as never);
 
     vi.spyOn(process, 'cwd').mockReturnValue(dir);
     vi.spyOn(process, 'argv', 'get').mockReturnValue(['node', 'build-dotenv', ...args]);
@@ -81,9 +82,9 @@ export async function runCli(
 
     await import('@/cli.js');
 
-    const exitCode = Number(process.exitCode ?? 0);
-
-    process.exitCode = undefined;
-
-    return { exitCode, stdout: stdout.mock.calls.join('\n'), stderr: stderr.mock.calls.join('\n') };
+    return {
+        exitCode: Number(exit.mock.lastCall?.[0] ?? 0),
+        stdout: stdout.mock.calls.join('\n'),
+        stderr: stderr.mock.calls.join('\n'),
+    };
 }

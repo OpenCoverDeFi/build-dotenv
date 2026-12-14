@@ -112,9 +112,12 @@ describe('fetching secrets', () => {
         });
     });
 
-    it('gives up on an SSM that never answers and keeps the old file', async () => {
+    it('tries an SSM that never answers three times, gives up after 25 s and keeps the old file', async () => {
+        const dir = createProject(anySchema, { '.env.example': 'A=ssm:a\n', '.env': 'old' });
+        let requests = 0;
+        // Counts every request and never answers.
         const silentSsm = createServer(() => {
-            // Takes every request and never answers.
+            requests += 1;
         });
 
         await once(silentSsm.listen(0, '127.0.0.1'), 'listening');
@@ -124,6 +127,10 @@ describe('fetching secrets', () => {
         });
 
         vi.spyOn(SSMClient.prototype, 'send').mockRestore();
+        vi.stubEnv('AWS_CONFIG_FILE', path.join(dir, 'no-config'));
+        vi.stubEnv('AWS_SHARED_CREDENTIALS_FILE', path.join(dir, 'no-credentials'));
+        vi.stubEnv('AWS_IGNORE_CONFIGURED_ENDPOINT_URLS', undefined);
+        vi.stubEnv('AWS_MAX_ATTEMPTS', '1'); // The package's three attempts win.
         vi.stubEnv('AWS_ENDPOINT_URL_SSM', `http://127.0.0.1:${String((silentSsm.address() as AddressInfo).port)}`);
         vi.stubEnv('AWS_REGION', 'eu-west-1');
         vi.stubEnv('AWS_ACCESS_KEY_ID', 'fake');
@@ -133,12 +140,14 @@ describe('fetching secrets', () => {
             vi.useRealTimers();
         });
 
-        const dir = createProject(anySchema, { '.env.example': 'A=ssm:a\n', '.env': 'old' });
-        const asked = once(silentSsm, 'request');
         const run = runCli(dir);
 
-        await asked;
-        await vi.advanceTimersByTimeAsync(25_000);
+        for (const attempt of [1, 2, 3]) {
+            await vi.waitFor(() => {
+                expect(requests).toBe(attempt);
+            });
+            await vi.advanceTimersByTimeAsync(attempt < 3 ? 10_000 : 5000);
+        }
 
         await expect(run).resolves.toEqual({ exitCode: 1, stdout: '', stderr: 'SSM did not answer within 25 s' });
         expect(readDotenv(dir)).toBe('old');

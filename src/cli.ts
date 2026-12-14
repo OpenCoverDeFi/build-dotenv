@@ -16,7 +16,8 @@ await new Command()
             console.log(`.env created from ${templateFile}`);
         } catch (error) {
             console.error(error instanceof BuildDotenvError ? error.message : error);
-            process.exitCode = 1;
+            // Also ends what the failed build leaves running, such as an SSM request that never answers.
+            process.exit(1);
         }
     })
     .parseAsync();

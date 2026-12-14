@@ -11,7 +11,7 @@ const SSM_PREFIX = 'ssm:';
 const SSM_BATCH_SIZE = 10; // The most names one GetParameters call takes.
 
 // SSM answers in well under a second. An attempt without an answer in 10 s is tried again on a new connection, and the
-// whole fetch gives up after 25 s, during the SDK's third attempt, so that a hung SSM cannot hold a deploy.
+// whole fetch gives up after 25 s, during the third attempt, so that a hung SSM cannot hold a deploy.
 const SSM_ATTEMPT_TIMEOUT_MS = 10_000;
 const SSM_TIMEOUT_MS = 25_000;
 
@@ -60,27 +60,23 @@ async function fetchParameters(
     const batches = Array.from({ length: Math.ceil(names.length / SSM_BATCH_SIZE) }, (_, index) =>
         names.slice(index * SSM_BATCH_SIZE, (index + 1) * SSM_BATCH_SIZE)
     );
-    const deadline = new AbortController();
-    const timer = setTimeout(() => {
-        deadline.abort();
-    }, SSM_TIMEOUT_MS);
+    let timer: NodeJS.Timeout | undefined;
+    // Rejects on its own, as a stuck credential lookup or response would not notice an abort signal.
+    const timedOut = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+            reject(new BuildDotenvError(`SSM did not answer within ${String(SSM_TIMEOUT_MS / 1000)} s`));
+        }, SSM_TIMEOUT_MS);
+    });
 
     try {
-        const results = await Promise.all(
-            batches.map((Names) =>
-                ssmClient.send(new GetParametersCommand({ Names, WithDecryption: true }), {
-                    abortSignal: deadline.signal,
-                })
-            )
-        );
+        const results = await Promise.race([
+            Promise.all(
+                batches.map((Names) => ssmClient.send(new GetParametersCommand({ Names, WithDecryption: true })))
+            ),
+            timedOut,
+        ]);
 
         return new Map(results.flatMap(({ Parameters = [] }) => Parameters.map(({ Name, Value }) => [Name, Value])));
-    } catch (error) {
-        if (deadline.signal.aborted) {
-            throw new BuildDotenvError(`SSM did not answer within ${String(SSM_TIMEOUT_MS / 1000)} s`);
-        }
-
-        throw error;
     } finally {
         clearTimeout(timer);
     }
@@ -93,6 +89,7 @@ export async function resolveTemplate(
     template: Template,
     product: string,
     ssmClient: SSMClient = new SSMClient({
+        maxAttempts: 3,
         requestHandler: { requestTimeout: SSM_ATTEMPT_TIMEOUT_MS, throwOnRequestTimeout: true },
     })
 ): Promise<Variables> {
