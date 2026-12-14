@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
 import {
     chmodSync,
     linkSync,
@@ -10,10 +11,13 @@ import {
     writeFileSync,
 } from 'node:fs';
 import * as fs from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 
+import { SSMClient } from '@aws-sdk/client-ssm';
 import { parse } from 'dotenv';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createProject, fakeSsm, readDotenv, runCli } from './fixtures.js';
 
@@ -106,6 +110,38 @@ describe('fetching secrets', () => {
             exitCode: 1,
             stderr: 'SSM parameters not found: B (tx-lost), C (tx-gone)',
         });
+    });
+
+    it('gives up on an SSM that never answers and keeps the old file', async () => {
+        const silentSsm = createServer(() => {
+            // Takes every request and never answers.
+        });
+
+        await once(silentSsm.listen(0, '127.0.0.1'), 'listening');
+        onTestFinished(() => {
+            silentSsm.closeAllConnections();
+            silentSsm.close();
+        });
+
+        vi.spyOn(SSMClient.prototype, 'send').mockRestore();
+        vi.stubEnv('AWS_ENDPOINT_URL_SSM', `http://127.0.0.1:${String((silentSsm.address() as AddressInfo).port)}`);
+        vi.stubEnv('AWS_REGION', 'eu-west-1');
+        vi.stubEnv('AWS_ACCESS_KEY_ID', 'fake');
+        vi.stubEnv('AWS_SECRET_ACCESS_KEY', 'fake');
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        onTestFinished(() => {
+            vi.useRealTimers();
+        });
+
+        const dir = createProject(anySchema, { '.env.example': 'A=ssm:a\n', '.env': 'old' });
+        const asked = once(silentSsm, 'request');
+        const run = runCli(dir);
+
+        await asked;
+        await vi.advanceTimersByTimeAsync(25_000);
+
+        await expect(run).resolves.toEqual({ exitCode: 1, stdout: '', stderr: 'SSM did not answer within 25 s' });
+        expect(readDotenv(dir)).toBe('old');
     });
 });
 

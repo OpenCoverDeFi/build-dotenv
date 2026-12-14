@@ -10,6 +10,11 @@ import type { SsmParameter, Template, Variables } from './types.js';
 const SSM_PREFIX = 'ssm:';
 const SSM_BATCH_SIZE = 10; // The most names one GetParameters call takes.
 
+// SSM answers in well under a second. An attempt without an answer in 10 s is tried again on a new connection, and the
+// whole fetch gives up after 25 s, during the SDK's third attempt, so that a hung SSM cannot hold a deploy.
+const SSM_ATTEMPT_TIMEOUT_MS = 10_000;
+const SSM_TIMEOUT_MS = 25_000;
+
 // What stands before `=`, or before `:`, which dotenv takes too, on every line that is not a comment. Without a word,
 // dotenv skips a line with a bad name and keeps the last of two values.
 const ASSIGNMENT = /^(?!\s*#)\s*(?:export\s+)?([^=\n]*?)(?:\s*=|:\s)/gm;
@@ -55,11 +60,30 @@ async function fetchParameters(
     const batches = Array.from({ length: Math.ceil(names.length / SSM_BATCH_SIZE) }, (_, index) =>
         names.slice(index * SSM_BATCH_SIZE, (index + 1) * SSM_BATCH_SIZE)
     );
-    const results = await Promise.all(
-        batches.map((Names) => ssmClient.send(new GetParametersCommand({ Names, WithDecryption: true })))
-    );
+    const deadline = new AbortController();
+    const timer = setTimeout(() => {
+        deadline.abort();
+    }, SSM_TIMEOUT_MS);
 
-    return new Map(results.flatMap(({ Parameters = [] }) => Parameters.map(({ Name, Value }) => [Name, Value])));
+    try {
+        const results = await Promise.all(
+            batches.map((Names) =>
+                ssmClient.send(new GetParametersCommand({ Names, WithDecryption: true }), {
+                    abortSignal: deadline.signal,
+                })
+            )
+        );
+
+        return new Map(results.flatMap(({ Parameters = [] }) => Parameters.map(({ Name, Value }) => [Name, Value])));
+    } catch (error) {
+        if (deadline.signal.aborted) {
+            throw new BuildDotenvError(`SSM did not answer within ${String(SSM_TIMEOUT_MS / 1000)} s`);
+        }
+
+        throw error;
+    } finally {
+        clearTimeout(timer);
+    }
 }
 
 /**
@@ -68,7 +92,9 @@ Fetches the template's secrets and returns every value, in the template's order.
 export async function resolveTemplate(
     template: Template,
     product: string,
-    ssmClient: SSMClient = new SSMClient()
+    ssmClient: SSMClient = new SSMClient({
+        requestHandler: { requestTimeout: SSM_ATTEMPT_TIMEOUT_MS, throwOnRequestTimeout: true },
+    })
 ): Promise<Variables> {
     const fullName = ({ ssmParameter }: SsmParameter): string => `${product}-${ssmParameter}`;
     const names = Object.values(template)
