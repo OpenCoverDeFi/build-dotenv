@@ -1,13 +1,12 @@
 import path from 'node:path';
 
-import type { SSMClient } from '@aws-sdk/client-ssm';
 import { z } from 'zod';
 
 import { loadConfig, selectEnvironment } from './config.js';
-import { checkDotenv, writeDotenv } from './dotenv.js';
+import { checkDotenv, formatDotenv, writeDotenv } from './dotenv.js';
 import { BuildDotenvError } from './errors.js';
-import { readTemplate, resolveTemplate } from './template.js';
-import type { Variables } from './types.js';
+import { type FetchParameters, readTemplate, resolveTemplate } from './template.js';
+import type { Config, Variables } from './types.js';
 
 const variablesSchema = z.record(z.string(), z.string());
 
@@ -54,17 +53,19 @@ function addVariables(variables: Variables, added: Variables): Variables {
 }
 
 /**
-Builds the .env in a directory and returns the name of the template it used.
+Builds the text of one environment's .env and returns it with the name of the template it used.
 */
-export async function buildDotenv(dir: string, environmentName?: string, ssmClient?: SSMClient): Promise<string> {
-    await checkDotenv(dir);
-
-    const config = await loadConfig(dir);
+async function buildText(
+    dir: string,
+    config: Config,
+    environmentName?: string,
+    fetchParameters?: FetchParameters
+): Promise<Readonly<{ templateFile: string; text: string }>> {
     const { environment, templateFile } = selectEnvironment(config, environmentName);
     const { schema, derived = (): Variables => ({}) } = environment;
 
     const template = await readTemplate(path.join(dir, templateFile));
-    const resolved = await resolveTemplate(template, config.product, ssmClient);
+    const resolved = await resolveTemplate(template, config.product, fetchParameters);
     const withProduct = addVariables(resolved, { PRODUCT: config.product });
     const added = await runConfigCode('`derived`', () => derived(withProduct));
     const variables = addVariables(
@@ -74,7 +75,40 @@ export async function buildDotenv(dir: string, environmentName?: string, ssmClie
 
     await check(schema, variables, `${templateFile} does not match the schema`);
 
-    await writeDotenv(dir, variables);
+    return { templateFile, text: formatDotenv(variables) };
+}
+
+/**
+Builds the .env in a directory and returns the name of the template it used.
+*/
+export async function buildDotenv(dir: string, environmentName?: string): Promise<string> {
+    await checkDotenv(dir);
+
+    const { templateFile, text } = await buildText(dir, await loadConfig(dir), environmentName);
+
+    await writeDotenv(dir, text);
 
     return templateFile;
+}
+
+/**
+Builds the .env of every environment, or of the named one, as buildDotenv does, with each SSM parameter's name as its
+value. It fetches and writes nothing, and returns the names of the templates it built.
+*/
+export async function checkTemplates(dir: string, environmentName?: string): Promise<string[]> {
+    const config = await loadConfig(dir);
+    const names =
+        environmentName === undefined && 'environments' in config
+            ? Object.keys(config.environments)
+            : [environmentName];
+    const nameAsValue: FetchParameters = (parameters) =>
+        Promise.resolve(new Map(parameters.map((name) => [name, name])));
+
+    return Promise.all(
+        names.map(async (name) => {
+            const { templateFile } = await buildText(dir, config, name, nameAsValue);
+
+            return templateFile;
+        })
+    );
 }

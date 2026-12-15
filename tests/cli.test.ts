@@ -541,3 +541,66 @@ describe('pnpmAuth in a build', () => {
         expect(readDotenv(dir)).toBe(`GITHUB_TOKEN=''\nPRODUCT='tx'\n`);
     });
 });
+
+describe('--check', () => {
+    const config = `{
+        product: 'tx',
+        environments: {
+            dev: { schema: z.object({ KEY: z.string().min(1) }), derived: pnpmAuth },
+            prod: { schema: z.object({ KEY: z.string().min(1), TARGET_GROUP: z.string().min(1) }), derived: pnpmAuth },
+        },
+    }`;
+    const templates = {
+        '.env.dev.example': 'GITHUB_TOKEN=ssm:github-token\nKEY=ssm:key\n',
+        '.env.prod.example': 'GITHUB_TOKEN=ssm:github-token\nKEY=ssm:key\nTARGET_GROUP=blue\n',
+    };
+
+    it('builds every environment with no SSM request and writes nothing', async () => {
+        const requests = fakeSsm({});
+        const dir = createProject(config, templates);
+
+        await expect(runCli(dir, '--check')).resolves.toEqual({
+            exitCode: 0,
+            stdout: 'Checked .env.dev.example, .env.prod.example',
+            stderr: '',
+        });
+        expect(requests).toEqual([]);
+        expect(new Set(readdirSync(dir))).toEqual(new Set(['.env.dev.example', '.env.prod.example', 'env.config.mjs']));
+    });
+
+    it('builds only the named environment', async () => {
+        const dir = createProject(config, { '.env.prod.example': templates['.env.prod.example'] });
+
+        await expect(runCli(dir, 'prod', '--check')).resolves.toMatchObject({
+            exitCode: 0,
+            stdout: 'Checked .env.prod.example',
+        });
+    });
+
+    it('fails on a template that does not match its schema', async () => {
+        const dir = createProject(config, { ...templates, '.env.prod.example': templates['.env.dev.example'] });
+        const { exitCode, stderr } = await runCli(dir, '--check');
+
+        expect(exitCode).toBe(1);
+        expect(stderr).toContain('.env.prod.example does not match the schema');
+        expect(stderr).toContain('at TARGET_GROUP');
+    });
+
+    it('fails on a value that the .env cannot hold', async () => {
+        const dir = createProject(config, { ...templates, '.env.dev.example': "KEY=it's\n" });
+
+        await expect(runCli(dir, '--check')).resolves.toMatchObject({
+            exitCode: 1,
+            stderr: expect.stringContaining('KEY contains a single quote') as string,
+        });
+    });
+
+    it('fails on a missing template', async () => {
+        const dir = createProject(config, { '.env.dev.example': templates['.env.dev.example'] });
+
+        await expect(runCli(dir, '--check')).resolves.toMatchObject({
+            exitCode: 1,
+            stderr: `Template not found: ${path.join(dir, '.env.prod.example')}`,
+        });
+    });
+});
