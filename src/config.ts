@@ -53,7 +53,7 @@ export async function loadConfig(dir: string): Promise<Config> {
 }
 
 /**
-Picks the environment to build and its template file. A config with one environment ignores the name.
+Picks the environment to build and its template file. A config without named environments ignores the name.
 */
 export function selectEnvironment(
     config: Config,

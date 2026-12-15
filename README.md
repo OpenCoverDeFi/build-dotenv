@@ -16,7 +16,7 @@ pnpm add -D @OpenCoverDeFi/build-dotenv zod
 
 ## Configure
 
-Put an `env.config.mjs` in the project's root. With one environment, the template is `.env.example`:
+Put an `env.config.mjs` in the project's root. Without named environments, the template is `.env.example`:
 
 ```js
 import { defineConfig, pnpmAuth } from '@OpenCoverDeFi/build-dotenv';
@@ -32,7 +32,7 @@ export default defineConfig({
 });
 ```
 
-With several, each has its own schema and its own template, here `.env.dev.example` and `.env.prod.example`:
+With named environments, each has its own schema and its own template, here `.env.dev.example` and `.env.prod.example`:
 
 ```js
 import { defineConfig, pnpmAuth } from '@OpenCoverDeFi/build-dotenv';
@@ -69,16 +69,16 @@ POSTGRES_USER=x
 POSTGRES_URL="postgres://${POSTGRES_USER}@postgres/app"
 ```
 
-A value that starts with `ssm:` is the name of a secret: with the product `app`, `ssm:github-token` is the SSM parameter `app-github-token`. Everything else is written as it is. Every value is on one line.
+A value that starts with `ssm:` is the name of a secret: with the product `app`, `ssm:github-token` is the SSM parameter `app-github-token`. The name is ASCII letters, digits, `_`, `.` and `-`. Everything else is written as it is. Every value is on one line.
 
 ## Run
 
 ```sh
-pnpm build-dotenv       # dev, or the only environment
+pnpm build-dotenv       # dev, or .env.example without named environments
 pnpm build-dotenv prod
 ```
 
-It prints the template it used, e.g. `.env created from .env.prod.example`. A config with one environment ignores the name. The AWS region and credentials come from the usual places, such as `AWS_PROFILE`.
+It prints the template it used, e.g. `.env created from .env.prod.example`. A config without named environments ignores the name. The AWS region and credentials come from the usual places, such as `AWS_PROFILE`.
 
 An SSM request that gets no answer in 10 seconds, or whose answer stalls, is tried again, for up to three attempts. Then the build stops with `Could not fetch the SSM parameters`, so a hung SSM cannot hold a deploy.
 
@@ -100,7 +100,7 @@ If anything fails, the old `.env` stays. When `derived` or the schema throws, th
 pnpm build-dotenv --check-templates
 ```
 
-Run it in CI, so a template that the build would refuse fails the pull request, not the deploy. It goes through the same build for every environment, but fetches no secrets and writes no `.env`. It prints the templates it checked, e.g. `Checked .env.dev.example, .env.prod.example`. With several environments, a `.env.<name>.example` whose environment is not in the config fails too.
+Run it in CI, so a template that the build would refuse fails the pull request, not the deploy. It goes through the same build for every environment, but fetches no secrets and writes no `.env`. It prints the templates it checked, e.g. `Checked .env.dev.example, .env.prod.example`. With named environments, a `.env.<name>.example` whose environment is not in the config fails too.
 
 Each SSM parameter's name stands in for its value: `ssm:api-key` becomes `app-api-key`. So the check does not tell whether SSM has the parameter or whether its real value is right. A schema or `derived` that needs a certain form sees the name: `z.url()` refuses it, while a pattern that the name happens to match passes.
 

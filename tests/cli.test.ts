@@ -558,7 +558,8 @@ describe('--check-templates', () => {
         product: 'tx',
         environments: {
             dev: { schema: z.object({ KEY: z.string().min(1) }), derived: pnpmAuth },
-            prod: { schema: z.object({ KEY: z.string().min(1), TARGET_GROUP: z.string().min(1) }), derived: pnpmAuth },
+            // The SSM parameter's full name stands in for KEY's value.
+            prod: { schema: z.object({ KEY: z.literal('tx-key'), TARGET_GROUP: z.string().min(1) }), derived: pnpmAuth },
         },
     }`;
     const templates = {

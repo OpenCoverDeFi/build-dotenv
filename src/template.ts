@@ -98,7 +98,7 @@ export const fetchFromSsm: FetchParameters = async (names) => {
 };
 
 /**
-Fetches the template's secrets and returns every value, in the template's order.
+Resolves the template's secrets through fetchParameters and returns every value, in the template's order.
 */
 export async function resolveTemplate(
     template: Template,

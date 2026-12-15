@@ -24,7 +24,7 @@ export type Environment = Readonly<{
 }>;
 
 /**
-What we write in env.config.mjs: one environment, or several by name.
+What we write in env.config.mjs: one environment, or named environments.
 */
 export type Config = Readonly<{ product: string }> &
     (Environment | Readonly<{ environments: Readonly<Record<string, Environment>> }>);
