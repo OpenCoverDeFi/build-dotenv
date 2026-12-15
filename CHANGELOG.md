@@ -1,5 +1,15 @@
 # @OpenCoverDeFi/build-dotenv
 
+## 0.2.1
+
+### Patch Changes
+
+- [#15](https://github.com/OpenCoverDeFi/build-dotenv/pull/15) [`a1b0b3a`](https://github.com/OpenCoverDeFi/build-dotenv/commit/a1b0b3ac161686fbcb701b033b102343120e667a) Thanks [@yuryoparin](https://github.com/yuryoparin)! - README corrections:
+
+  - With named environments, even one, `--check-templates` refuses a template whose environment is not in the config.
+  - An `ssm:` name is ASCII letters, digits, `_`, `.` and `-`.
+  - A config without named environments ignores the environment name. A config with one named environment does not.
+
 ## 0.2.0
 
 ### Minor Changes
