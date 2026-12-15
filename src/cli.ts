@@ -8,7 +8,7 @@ import { BuildDotenvError } from './errors.js';
 await new Command()
     .name('build-dotenv')
     .description('Build the .env file from its checked-in template and AWS SSM parameters')
-    .argument('[environment]', 'name of the environment in env.config.mjs (default: dev, or every one with --check)')
+    .argument('[environment]', 'name of the environment in env.config.mjs (default: dev)')
     .option(
         '--check',
         "build every environment's .env with SSM parameter names as values, without AWS, and write nothing"
@@ -16,7 +16,7 @@ await new Command()
     .action(async (environment: string | undefined, { check }: Readonly<{ check?: boolean }>) => {
         try {
             if (check) {
-                const templateFiles = await checkTemplates(process.cwd(), environment);
+                const templateFiles = await checkTemplates(process.cwd());
 
                 console.log(`Checked ${templateFiles.join(', ')}`);
             } else {

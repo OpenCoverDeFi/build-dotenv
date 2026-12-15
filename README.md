@@ -97,11 +97,10 @@ If anything fails, the old `.env` stays. When `derived` or the schema throws, th
 ## Check the templates
 
 ```sh
-pnpm build-dotenv --check        # every environment
-pnpm build-dotenv --check prod
+pnpm build-dotenv --check
 ```
 
-It builds each environment's `.env` as above, but with each SSM parameter's name as its value, such as `tx-github-token`, so it needs no AWS. It writes nothing and prints the templates it checked, e.g. `Checked .env.dev.example, .env.prod.example`. A template that the build would refuse, such as one that does not match its schema, fails the check. Run it in CI. A schema that checks the form of a secret, such as `z.url()` on an `ssm:` value, fails it too.
+It builds the `.env` of each environment in the config, and of each `.env.<name>.example`, as above, but with each SSM parameter's name as its value, such as `tx-github-token`, so it needs no AWS. It writes nothing and prints the templates it checked, e.g. `Checked .env.dev.example, .env.prod.example`. A template that the build would refuse, such as one that does not match its schema or whose environment is not in the config, fails the check. Run it in CI. A schema that checks the form of a secret, such as `z.url()` on an `ssm:` value, fails it too.
 
 ## Develop and release
 

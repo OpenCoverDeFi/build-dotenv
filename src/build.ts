@@ -1,3 +1,4 @@
+import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 
 import { z } from 'zod';
@@ -92,15 +93,16 @@ export async function buildDotenv(dir: string, environmentName?: string): Promis
 }
 
 /**
-Builds the .env of every environment, or of the named one, as buildDotenv does, with each SSM parameter's name as its
-value. It fetches and writes nothing, and returns the names of the templates it built.
+Builds the .env of every environment as buildDotenv does, with each SSM parameter's name as its value. An environment
+is one in the config or one with a template, so a template whose environment is gone fails, as its deploy would. It
+fetches and writes nothing, and returns the names of the templates it built.
 */
-export async function checkTemplates(dir: string, environmentName?: string): Promise<string[]> {
+export async function checkTemplates(dir: string): Promise<string[]> {
     const config = await loadConfig(dir);
+    const files = await readdir(dir);
+    const templateNames = files.flatMap((file) => /^\.env\.(.+)\.example$/.exec(file)?.slice(1) ?? []);
     const names =
-        environmentName === undefined && 'environments' in config
-            ? Object.keys(config.environments)
-            : [environmentName];
+        'environments' in config ? [...new Set([...Object.keys(config.environments), ...templateNames])] : [undefined];
     const nameAsValue: FetchParameters = (parameters) =>
         Promise.resolve(new Map(parameters.map((name) => [name, name])));
 

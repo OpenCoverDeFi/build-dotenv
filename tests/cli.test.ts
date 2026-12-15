@@ -101,6 +101,17 @@ describe('fetching secrets', () => {
         });
     });
 
+    it.each(['bad name', 'path/name', ''])('refuses "ssm:%s", which is not an SSM parameter name', async (name) => {
+        const requests = fakeSsm({});
+        const dir = createProject(anySchema, { '.env.example': `A=ssm:${name}\n` });
+
+        await expect(runCli(dir)).resolves.toMatchObject({
+            exitCode: 1,
+            stderr: `A: "ssm:${name}" is not an SSM parameter name: use letters, digits, _, . and -`,
+        });
+        expect(requests).toEqual([]);
+    });
+
     it('lists every variable whose parameter is missing', async () => {
         fakeSsm({ 'tx-found': 'hidden' });
 
@@ -568,12 +579,12 @@ describe('--check', () => {
         expect(new Set(readdirSync(dir))).toEqual(new Set(['.env.dev.example', '.env.prod.example', 'env.config.mjs']));
     });
 
-    it('builds only the named environment', async () => {
-        const dir = createProject(config, { '.env.prod.example': templates['.env.prod.example'] });
+    it('fails on a template whose environment is not in the config', async () => {
+        const dir = createProject(config, { ...templates, '.env.staging.example': 'KEY=1\n' });
 
-        await expect(runCli(dir, 'prod', '--check')).resolves.toMatchObject({
-            exitCode: 0,
-            stdout: 'Checked .env.prod.example',
+        await expect(runCli(dir, '--check')).resolves.toMatchObject({
+            exitCode: 1,
+            stderr: 'Environment "staging" is not in the config. Available: dev, prod',
         });
     });
 

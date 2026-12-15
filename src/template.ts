@@ -30,6 +30,17 @@ async function readText(file: string): Promise<string> {
     }
 }
 
+// The characters SSM takes in a name without a path. GetParameters refuses any other.
+function toSsmParameter(name: string, ssmParameter: string): SsmParameter {
+    if (!/^[\w.-]+$/.test(ssmParameter)) {
+        throw new BuildDotenvError(
+            `${name}: "${SSM_PREFIX}${ssmParameter}" is not an SSM parameter name: use letters, digits, _, . and -`
+        );
+    }
+
+    return { ssmParameter };
+}
+
 export async function readTemplate(file: string): Promise<Template> {
     const text = await readText(file);
     const names = Array.from(text.matchAll(ASSIGNMENT), ([, name]) => name);
@@ -47,7 +58,7 @@ export async function readTemplate(file: string): Promise<Template> {
     return Object.fromEntries(
         Object.entries(parse(text)).map(([name, value]) => [
             name,
-            value.startsWith(SSM_PREFIX) ? { ssmParameter: value.slice(SSM_PREFIX.length) } : value,
+            value.startsWith(SSM_PREFIX) ? toSsmParameter(name, value.slice(SSM_PREFIX.length)) : value,
         ])
     );
 }
