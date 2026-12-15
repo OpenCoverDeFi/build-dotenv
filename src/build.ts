@@ -100,7 +100,7 @@ fails, as its deploy would. It fetches no secret and writes nothing, and returns
 export async function checkTemplates(dir: string): Promise<string[]> {
     const config = await loadConfig(dir);
     const files = await readdir(dir);
-    const templateNames = files.flatMap((file) => /^\.env\.(.+)\.example$/.exec(file)?.slice(1) ?? []);
+    const templateNames = files.flatMap((file) => /^\.env\.(.*)\.example$/.exec(file)?.slice(1) ?? []);
     const names =
         'environments' in config ? [...new Set([...Object.keys(config.environments), ...templateNames])] : [undefined];
     const nameAsValue: FetchParameters = (parameters) =>
