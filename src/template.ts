@@ -30,7 +30,7 @@ async function readText(file: string): Promise<string> {
     }
 }
 
-// The characters SSM takes in a name without a path. GetParameters refuses any other.
+// The characters SSM takes in a name without a path.
 function toSsmParameter(name: string, ssmParameter: string): SsmParameter {
     if (!/^[\w.-]+$/.test(ssmParameter)) {
         throw new BuildDotenvError(
