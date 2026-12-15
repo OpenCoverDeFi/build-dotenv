@@ -588,14 +588,17 @@ describe('--check-templates', () => {
         });
     });
 
-    it('fails on a template whose environment has an empty name, which the config does not have', async () => {
-        const dir = createProject(config, { ...templates, '.env..example': 'KEY=1\n' });
+    it.each(['', 'stag\ning'])(
+        'fails on the template of environment "%s", which the config does not have',
+        async (name) => {
+            const dir = createProject(config, { ...templates, [`.env.${name}.example`]: 'KEY=1\n' });
 
-        await expect(runCli(dir, '--check-templates')).resolves.toMatchObject({
-            exitCode: 1,
-            stderr: 'Environment "" is not in the config. Available: dev, prod',
-        });
-    });
+            await expect(runCli(dir, '--check-templates')).resolves.toMatchObject({
+                exitCode: 1,
+                stderr: `Environment "${name}" is not in the config. Available: dev, prod`,
+            });
+        }
+    );
 
     it('fails on a template that does not match its schema', async () => {
         const dir = createProject(config, { ...templates, '.env.prod.example': templates['.env.dev.example'] });
