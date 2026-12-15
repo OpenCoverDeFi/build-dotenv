@@ -102,7 +102,7 @@ pnpm build-dotenv --check-templates
 
 It checks every environment's template against its schema, without fetching secrets or writing `.env`, and prints the templates it checked, e.g. `Checked .env.dev.example, .env.prod.example`. It goes through the same build as above, so a template that the build would refuse fails, such as one that does not match its schema or whose environment is not in the config. With named environments, each `.env.<name>.example` counts as an environment too. Run it in CI.
 
-Each secret's `ssm:` name stands in for its value: `ssm:github-token` becomes `tx-github-token`. So the check covers the template's variables, not whether SSM has a secret or what its real value is. A schema or `derived` that depends on the form of a secret sees that name instead: `z.url()` fails the check, while a pattern that the name happens to match passes it.
+Each secret's `ssm:` name stands in for its value: `ssm:api-key` becomes `app-api-key`. So the check covers the template's variables, not whether SSM has a secret or what its real value is. A schema or `derived` that depends on the form of a secret sees that name instead: `z.url()` fails the check, while a pattern that the name happens to match passes it.
 
 ## Develop and release
 
