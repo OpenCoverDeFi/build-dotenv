@@ -101,6 +101,17 @@ describe('fetching secrets', () => {
         });
     });
 
+    it.each(['bad name', 'path/name', ''])('refuses "ssm:%s", which is not an SSM parameter name', async (name) => {
+        const requests = fakeSsm({});
+        const dir = createProject(anySchema, { '.env.example': `A=ssm:${name}\n` });
+
+        await expect(runCli(dir)).resolves.toMatchObject({
+            exitCode: 1,
+            stderr: `A: "ssm:${name}" is not an SSM parameter name: use letters, digits, _, . and -`,
+        });
+        expect(requests).toEqual([]);
+    });
+
     it('lists every variable whose parameter is missing', async () => {
         fakeSsm({ 'tx-found': 'hidden' });
 
@@ -539,5 +550,78 @@ describe('pnpmAuth in a build', () => {
         await runCli(dir);
 
         expect(readDotenv(dir)).toBe(`GITHUB_TOKEN=''\nPRODUCT='tx'\n`);
+    });
+});
+
+describe('--check-templates', () => {
+    const config = `{
+        product: 'tx',
+        environments: {
+            dev: { schema: z.object({ KEY: z.string().min(1) }), derived: pnpmAuth },
+            prod: { schema: z.object({ KEY: z.string().min(1), TARGET_GROUP: z.string().min(1) }), derived: pnpmAuth },
+        },
+    }`;
+    const templates = {
+        '.env.dev.example': 'GITHUB_TOKEN=ssm:github-token\nKEY=ssm:key\n',
+        '.env.prod.example': 'GITHUB_TOKEN=ssm:github-token\nKEY=ssm:key\nTARGET_GROUP=blue\n',
+    };
+
+    it('checks every environment without fetching secrets or writing .env', async () => {
+        const requests = fakeSsm({});
+        const dir = createProject(config, templates);
+
+        await expect(runCli(dir, '--check-templates')).resolves.toEqual({
+            exitCode: 0,
+            stdout: 'Checked .env.dev.example, .env.prod.example',
+            stderr: '',
+        });
+        expect(requests).toEqual([]);
+        expect(new Set(readdirSync(dir))).toEqual(new Set(['.env.dev.example', '.env.prod.example', 'env.config.mjs']));
+    });
+
+    it('refuses a template whose environment is not in the config', async () => {
+        const dir = createProject(config, { ...templates, '.env.staging.example': 'KEY=1\n' });
+
+        await expect(runCli(dir, '--check-templates')).resolves.toMatchObject({
+            exitCode: 1,
+            stderr: 'Environment "staging" is not in the config. Available: dev, prod',
+        });
+    });
+
+    it('refuses a template that does not match its schema', async () => {
+        const dir = createProject(config, { ...templates, '.env.prod.example': templates['.env.dev.example'] });
+        const { exitCode, stderr } = await runCli(dir, '--check-templates');
+
+        expect(exitCode).toBe(1);
+        expect(stderr).toMatch(/^\.env\.prod\.example does not match the schema/);
+        expect(stderr).toContain('at TARGET_GROUP');
+    });
+
+    it('checks the one environment of a config without named environments', async () => {
+        const dir = createProject(anySchema, { '.env.example': 'KEY=ssm:key\n' });
+
+        await expect(runCli(dir, '--check-templates')).resolves.toEqual({
+            exitCode: 0,
+            stdout: 'Checked .env.example',
+            stderr: '',
+        });
+    });
+
+    it('refuses a value that the .env cannot hold, and names its template', async () => {
+        const dir = createProject(config, { ...templates, '.env.dev.example': "KEY=it's\n" });
+
+        await expect(runCli(dir, '--check-templates')).resolves.toMatchObject({
+            exitCode: 1,
+            stderr: expect.stringMatching(/^\.env\.dev\.example: KEY contains a single quote/) as string,
+        });
+    });
+
+    it('refuses a missing template', async () => {
+        const dir = createProject(config, { '.env.dev.example': templates['.env.dev.example'] });
+
+        await expect(runCli(dir, '--check-templates')).resolves.toMatchObject({
+            exitCode: 1,
+            stderr: `Template not found: ${path.join(dir, '.env.prod.example')}`,
+        });
     });
 });

@@ -30,6 +30,17 @@ async function readText(file: string): Promise<string> {
     }
 }
 
+// The characters SSM takes in a name without a path.
+function toSsmParameter(name: string, ssmParameter: string): SsmParameter {
+    if (!/^[\w.-]+$/.test(ssmParameter)) {
+        throw new BuildDotenvError(
+            `${name}: "${SSM_PREFIX}${ssmParameter}" is not an SSM parameter name: use letters, digits, _, . and -`
+        );
+    }
+
+    return { ssmParameter };
+}
+
 export async function readTemplate(file: string): Promise<Template> {
     const text = await readText(file);
     const names = Array.from(text.matchAll(ASSIGNMENT), ([, name]) => name);
@@ -47,15 +58,27 @@ export async function readTemplate(file: string): Promise<Template> {
     return Object.fromEntries(
         Object.entries(parse(text)).map(([name, value]) => [
             name,
-            value.startsWith(SSM_PREFIX) ? { ssmParameter: value.slice(SSM_PREFIX.length) } : value,
+            value.startsWith(SSM_PREFIX) ? toSsmParameter(name, value.slice(SSM_PREFIX.length)) : value,
         ])
     );
 }
 
-async function fetchParameters(
-    names: readonly string[],
-    ssmClient: SSMClient
-): Promise<ReadonlyMap<string | undefined, string | undefined>> {
+/**
+Answers SSM parameter names with their values. A name without a value is missing.
+*/
+export type FetchParameters = (
+    names: readonly string[]
+) => Promise<ReadonlyMap<string | undefined, string | undefined>>;
+
+export const fetchFromSsm: FetchParameters = async (names) => {
+    const ssmClient = new SSMClient({
+        maxAttempts: 3,
+        requestHandler: {
+            requestTimeout: SSM_ATTEMPT_TIMEOUT_MS,
+            throwOnRequestTimeout: true,
+            socketTimeout: SSM_ATTEMPT_TIMEOUT_MS,
+        },
+    });
     const batches = Array.from({ length: Math.ceil(names.length / SSM_BATCH_SIZE) }, (_, index) =>
         names.slice(index * SSM_BATCH_SIZE, (index + 1) * SSM_BATCH_SIZE)
     );
@@ -72,7 +95,7 @@ async function fetchParameters(
 
         throw error;
     }
-}
+};
 
 /**
 Fetches the template's secrets and returns every value, in the template's order.
@@ -80,20 +103,13 @@ Fetches the template's secrets and returns every value, in the template's order.
 export async function resolveTemplate(
     template: Template,
     product: string,
-    ssmClient: SSMClient = new SSMClient({
-        maxAttempts: 3,
-        requestHandler: {
-            requestTimeout: SSM_ATTEMPT_TIMEOUT_MS,
-            throwOnRequestTimeout: true,
-            socketTimeout: SSM_ATTEMPT_TIMEOUT_MS,
-        },
-    })
+    fetchParameters: FetchParameters
 ): Promise<Variables> {
     const fullName = ({ ssmParameter }: SsmParameter): string => `${product}-${ssmParameter}`;
     const names = Object.values(template)
         .filter((value) => typeof value !== 'string')
         .map((value) => fullName(value));
-    const parameters = await fetchParameters([...new Set(names)], ssmClient);
+    const parameters = await fetchParameters([...new Set(names)]);
 
     const variables: Record<string, string> = {};
     const missing: string[] = [];

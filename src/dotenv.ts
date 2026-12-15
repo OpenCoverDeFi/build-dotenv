@@ -58,14 +58,17 @@ export async function checkDotenv(dir: string): Promise<void> {
     }
 }
 
+export function formatDotenv(variables: Variables): string {
+    return Object.entries(variables)
+        .map(([name, value]) => formatLine(name, value))
+        .join('');
+}
+
 /**
 Writes a new private file and renames it over the old .env. Writing into the old one would fail, as it is read-only,
 and would show the secrets to whoever can read it.
 */
-export async function writeDotenv(dir: string, variables: Variables): Promise<void> {
-    const text = Object.entries(variables)
-        .map(([name, value]) => formatLine(name, value))
-        .join('');
+export async function writeDotenv(dir: string, text: string): Promise<void> {
     const draft = path.join(dir, `.env.${randomUUID()}`);
 
     try {

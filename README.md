@@ -50,7 +50,7 @@ export default defineConfig({
   product: 'app',
   environments: {
     dev: { schema, derived },
-    prod: { schema: schema.extend({ API_URL: z.string().url() }), derived },
+    prod: { schema: schema.extend({ API_URL: z.url() }), derived },
   },
 });
 ```
@@ -93,6 +93,16 @@ The new `.env`:
 Put `.env`, `.env.*` and `!.env*.example` in the project's `.gitignore`, as a build that is killed can leave its secrets in a `.env.<uuid>` file.
 
 If anything fails, the old `.env` stays. When `derived` or the schema throws, the error shows the place in `env.config.mjs` but not the message, which may quote a secret. Throw a `BuildDotenvError` to have your own message shown, and keep values out of it.
+
+## Check the templates
+
+```sh
+pnpm build-dotenv --check-templates
+```
+
+Run it in CI, so a template that the build would refuse fails the pull request, not the deploy. It goes through the same build for every environment, but fetches no secrets and writes no `.env`. It prints the templates it checked, e.g. `Checked .env.dev.example, .env.prod.example`. With several environments, a `.env.<name>.example` whose environment is not in the config fails too.
+
+Each SSM parameter's name stands in for its value: `ssm:api-key` becomes `app-api-key`. So the check does not tell whether SSM has the parameter or whether its real value is right. A schema or `derived` that needs a certain form sees the name: `z.url()` refuses it, while a pattern that the name happens to match passes.
 
 ## Develop and release
 
