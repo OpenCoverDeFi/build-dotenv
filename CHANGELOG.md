@@ -1,5 +1,13 @@
 # @OpenCoverDeFi/build-dotenv
 
+## 0.2.0
+
+### Minor Changes
+
+- [#13](https://github.com/OpenCoverDeFi/build-dotenv/pull/13) [`7202e28`](https://github.com/OpenCoverDeFi/build-dotenv/commit/7202e28d326d2f68548b58f59669337298c4ca2e) Thanks [@yuryoparin](https://github.com/yuryoparin)! - `build-dotenv --check-templates` checks every environment's template against its schema, without fetching secrets or writing `.env`. Run it in CI to catch a template that the build would refuse. Each SSM parameter's name stands in for its value, so the check does not cover the secrets themselves.
+
+  The build now also refuses an `ssm:` name with characters other than letters, digits, `_`, `.` and `-`, before it asks SSM.
+
 ## 0.1.2
 
 ### Patch Changes
