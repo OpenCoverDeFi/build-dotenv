@@ -1,5 +1,11 @@
 # @OpenCoverDeFi/build-dotenv
 
+## 0.1.2
+
+### Patch Changes
+
+- [#11](https://github.com/OpenCoverDeFi/build-dotenv/pull/11) [`b0f6d10`](https://github.com/OpenCoverDeFi/build-dotenv/commit/b0f6d10698cf9a44a2d069bc85dd002295c580e6) Thanks [@yuryoparin](https://github.com/yuryoparin)! - `build-dotenv` no longer waits forever for an SSM that does not answer. An SSM request that gets no answer in 10 seconds, or whose answer stalls, is tried again, for up to three attempts. Then the build stops with `Could not fetch the SSM parameters`, exits with 1 and keeps the old `.env`. A deploy can call `pnpm build-dotenv` without a `timeout` around it.
+
 ## 0.1.1
 
 ### Patch Changes
