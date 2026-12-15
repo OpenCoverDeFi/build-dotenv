@@ -593,16 +593,26 @@ describe('--check', () => {
         const { exitCode, stderr } = await runCli(dir, '--check');
 
         expect(exitCode).toBe(1);
-        expect(stderr).toContain('.env.prod.example does not match the schema');
+        expect(stderr).toMatch(/^\.env\.prod\.example does not match the schema/);
         expect(stderr).toContain('at TARGET_GROUP');
     });
 
-    it('fails on a value that the .env cannot hold', async () => {
+    it('builds the one environment of a config without named environments', async () => {
+        const dir = createProject(anySchema, { '.env.example': 'KEY=ssm:key\n' });
+
+        await expect(runCli(dir, '--check')).resolves.toEqual({
+            exitCode: 0,
+            stdout: 'Checked .env.example',
+            stderr: '',
+        });
+    });
+
+    it('names the template whose value the .env cannot hold', async () => {
         const dir = createProject(config, { ...templates, '.env.dev.example': "KEY=it's\n" });
 
         await expect(runCli(dir, '--check')).resolves.toMatchObject({
             exitCode: 1,
-            stderr: expect.stringContaining('KEY contains a single quote') as string,
+            stderr: expect.stringMatching(/^\.env\.dev\.example: KEY contains a single quote/) as string,
         });
     });
 

@@ -7,7 +7,7 @@ import { loadConfig, selectEnvironment } from './config.js';
 import { checkDotenv, formatDotenv, writeDotenv } from './dotenv.js';
 import { BuildDotenvError } from './errors.js';
 import { type FetchParameters, readTemplate, resolveTemplate } from './template.js';
-import type { Config, Variables } from './types.js';
+import type { Variables } from './types.js';
 
 const variablesSchema = z.record(z.string(), z.string());
 
@@ -54,20 +54,19 @@ function addVariables(variables: Variables, added: Variables): Variables {
 }
 
 /**
-Builds the text of one environment's .env and returns it with the name of the template it used.
+Builds the text of one environment's .env from its template.
 */
 async function buildText(
     dir: string,
-    config: Config,
-    environmentName?: string,
+    product: string,
+    { environment, templateFile }: ReturnType<typeof selectEnvironment>,
     fetchParameters?: FetchParameters
-): Promise<Readonly<{ templateFile: string; text: string }>> {
-    const { environment, templateFile } = selectEnvironment(config, environmentName);
+): Promise<string> {
     const { schema, derived = (): Variables => ({}) } = environment;
 
     const template = await readTemplate(path.join(dir, templateFile));
-    const resolved = await resolveTemplate(template, config.product, fetchParameters);
-    const withProduct = addVariables(resolved, { PRODUCT: config.product });
+    const resolved = await resolveTemplate(template, product, fetchParameters);
+    const withProduct = addVariables(resolved, { PRODUCT: product });
     const added = await runConfigCode('`derived`', () => derived(withProduct));
     const variables = addVariables(
         withProduct,
@@ -76,7 +75,7 @@ async function buildText(
 
     await check(schema, variables, `${templateFile} does not match the schema`);
 
-    return { templateFile, text: formatDotenv(variables) };
+    return formatDotenv(variables);
 }
 
 /**
@@ -85,11 +84,12 @@ Builds the .env in a directory and returns the name of the template it used.
 export async function buildDotenv(dir: string, environmentName?: string): Promise<string> {
     await checkDotenv(dir);
 
-    const { templateFile, text } = await buildText(dir, await loadConfig(dir), environmentName);
+    const config = await loadConfig(dir);
+    const selected = selectEnvironment(config, environmentName);
 
-    await writeDotenv(dir, text);
+    await writeDotenv(dir, await buildText(dir, config.product, selected));
 
-    return templateFile;
+    return selected.templateFile;
 }
 
 /**
@@ -108,9 +108,20 @@ export async function checkTemplates(dir: string): Promise<string[]> {
 
     return Promise.all(
         names.map(async (name) => {
-            const { templateFile } = await buildText(dir, config, name, nameAsValue);
+            const selected = selectEnvironment(config, name);
 
-            return templateFile;
+            try {
+                await buildText(dir, config.product, selected, nameAsValue);
+            } catch (error) {
+                // Several templates are checked at once, so each error names its own.
+                if (error instanceof BuildDotenvError && !error.message.includes(selected.templateFile)) {
+                    throw new BuildDotenvError(`${selected.templateFile}: ${error.message}`);
+                }
+
+                throw error;
+            }
+
+            return selected.templateFile;
         })
     );
 }
