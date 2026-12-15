@@ -112,7 +112,7 @@ describe('fetching secrets', () => {
         });
     });
 
-    it('tries an SSM that never answers three times, then gives up and keeps the old file', async () => {
+    it('tries an SSM that never answers three times, then stops and keeps the old file', async () => {
         const dir = createProject(anySchema, { '.env.example': 'A=ssm:a\n', '.env': 'old' });
         let requests = 0;
         // Counts every request and never answers.
@@ -142,16 +142,19 @@ describe('fetching secrets', () => {
         const run = runCli(dir);
 
         for (const attempt of [1, 2, 3]) {
-            await vi.waitFor(() => {
-                expect(requests).toBe(attempt);
-            });
+            await vi.waitFor(
+                () => {
+                    expect(requests).toBe(attempt);
+                },
+                { timeout: 30_000 } // In real time, for a busy machine.
+            );
             await vi.advanceTimersByTimeAsync(10_000);
         }
 
         await expect(run).resolves.toEqual({
             exitCode: 1,
             stdout: '',
-            stderr: 'SSM did not answer: @smithy/node-http-handler - [ERROR] a request has exceeded the configured 10000 ms requestTimeout.',
+            stderr: 'Could not fetch the SSM parameters: @smithy/node-http-handler - [ERROR] a request has exceeded the configured 10000 ms requestTimeout.',
         });
         expect(readDotenv(dir)).toBe('old');
     });

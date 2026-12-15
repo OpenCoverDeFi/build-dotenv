@@ -10,8 +10,8 @@ import type { SsmParameter, Template, Variables } from './types.js';
 const SSM_PREFIX = 'ssm:';
 const SSM_BATCH_SIZE = 10; // The most names one GetParameters call takes.
 
-// SSM answers in well under a second. An attempt without an answer in 10 s, or whose answer stops for 10 s, is tried
-// again on a new connection, up to three attempts, so that a hung SSM cannot hold a deploy.
+// SSM answers in well under a second. An attempt without an answer in 10 s, or whose answer stalls, is tried again on a
+// new connection, up to three attempts, so that a hung SSM cannot hold a deploy.
 const SSM_ATTEMPT_TIMEOUT_MS = 10_000;
 
 // What stands before `=`, or before `:`, which dotenv takes too, on every line that is not a comment. Without a word,
@@ -67,7 +67,7 @@ async function fetchParameters(
         return new Map(results.flatMap(({ Parameters = [] }) => Parameters.map(({ Name, Value }) => [Name, Value])));
     } catch (error) {
         if (error instanceof Error && error.name === 'TimeoutError') {
-            throw new BuildDotenvError(`SSM did not answer: ${error.message}`);
+            throw new BuildDotenvError(`Could not fetch the SSM parameters: ${error.message}`);
         }
 
         throw error;
