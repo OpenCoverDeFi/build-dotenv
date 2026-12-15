@@ -50,7 +50,7 @@ export default defineConfig({
   product: 'app',
   environments: {
     dev: { schema, derived },
-    prod: { schema: schema.extend({ API_URL: z.string().url() }), derived },
+    prod: { schema: schema.extend({ API_URL: z.url() }), derived },
   },
 });
 ```
@@ -100,9 +100,9 @@ If anything fails, the old `.env` stays. When `derived` or the schema throws, th
 pnpm build-dotenv --check-templates
 ```
 
-It checks every environment's template against its schema, without fetching secrets or writing `.env`, and prints the templates it checked, e.g. `Checked .env.dev.example, .env.prod.example`. It goes through the same build as above, so a template that the build would refuse fails, such as one that does not match its schema or whose environment is not in the config. With named environments, each `.env.<name>.example` counts as an environment too. Run it in CI.
+Run it in CI, so a template that the build would refuse fails the pull request, not the deploy. It goes through the same build for every environment, but fetches no secrets and writes no `.env`. It prints the templates it checked, e.g. `Checked .env.dev.example, .env.prod.example`. With several environments, a `.env.<name>.example` whose environment is not in the config fails too.
 
-Each secret's `ssm:` name stands in for its value: `ssm:api-key` becomes `app-api-key`. So the check covers the template's variables, not whether SSM has a secret or what its real value is. A schema or `derived` that depends on the form of a secret sees that name instead: `z.url()` fails the check, while a pattern that the name happens to match passes it.
+Each SSM parameter's name stands in for its value: `ssm:api-key` becomes `app-api-key`. So the check does not tell whether SSM has the parameter or whether its real value is right. A schema or `derived` that needs a certain form sees the name: `z.url()` refuses it, while a pattern that the name happens to match passes.
 
 ## Develop and release
 

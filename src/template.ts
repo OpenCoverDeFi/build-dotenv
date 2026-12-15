@@ -70,7 +70,7 @@ export type FetchParameters = (
     names: readonly string[]
 ) => Promise<ReadonlyMap<string | undefined, string | undefined>>;
 
-const fetchFromSsm: FetchParameters = async (names) => {
+export const fetchFromSsm: FetchParameters = async (names) => {
     const ssmClient = new SSMClient({
         maxAttempts: 3,
         requestHandler: {
@@ -103,7 +103,7 @@ Fetches the template's secrets and returns every value, in the template's order.
 export async function resolveTemplate(
     template: Template,
     product: string,
-    fetchParameters: FetchParameters = fetchFromSsm
+    fetchParameters: FetchParameters
 ): Promise<Variables> {
     const fullName = ({ ssmParameter }: SsmParameter): string => `${product}-${ssmParameter}`;
     const names = Object.values(template)

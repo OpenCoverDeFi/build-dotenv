@@ -11,7 +11,7 @@ await new Command()
     .argument('[environment]', 'name of the environment in env.config.mjs (default: dev)')
     .option(
         '--check-templates',
-        "Check every environment's template against its schema, without fetching secrets or writing `.env`."
+        "check every environment's template against its schema, without fetching secrets or writing .env"
     )
     .action(async (environment: string | undefined, options: Readonly<{ checkTemplates?: boolean }>) => {
         try {

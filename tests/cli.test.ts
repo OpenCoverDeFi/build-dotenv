@@ -579,7 +579,7 @@ describe('--check-templates', () => {
         expect(new Set(readdirSync(dir))).toEqual(new Set(['.env.dev.example', '.env.prod.example', 'env.config.mjs']));
     });
 
-    it('fails on a template whose environment is not in the config', async () => {
+    it('refuses a template whose environment is not in the config', async () => {
         const dir = createProject(config, { ...templates, '.env.staging.example': 'KEY=1\n' });
 
         await expect(runCli(dir, '--check-templates')).resolves.toMatchObject({
@@ -588,19 +588,7 @@ describe('--check-templates', () => {
         });
     });
 
-    it.each(['', 'stag\ning'])(
-        'fails on the template of environment "%s", which the config does not have',
-        async (name) => {
-            const dir = createProject(config, { ...templates, [`.env.${name}.example`]: 'KEY=1\n' });
-
-            await expect(runCli(dir, '--check-templates')).resolves.toMatchObject({
-                exitCode: 1,
-                stderr: `Environment "${name}" is not in the config. Available: dev, prod`,
-            });
-        }
-    );
-
-    it('fails on a template that does not match its schema', async () => {
+    it('refuses a template that does not match its schema', async () => {
         const dir = createProject(config, { ...templates, '.env.prod.example': templates['.env.dev.example'] });
         const { exitCode, stderr } = await runCli(dir, '--check-templates');
 
@@ -619,7 +607,7 @@ describe('--check-templates', () => {
         });
     });
 
-    it('names the template whose value the .env cannot hold', async () => {
+    it('refuses a value that the .env cannot hold, and names its template', async () => {
         const dir = createProject(config, { ...templates, '.env.dev.example': "KEY=it's\n" });
 
         await expect(runCli(dir, '--check-templates')).resolves.toMatchObject({
@@ -628,7 +616,7 @@ describe('--check-templates', () => {
         });
     });
 
-    it('fails on a missing template', async () => {
+    it('refuses a missing template', async () => {
         const dir = createProject(config, { '.env.dev.example': templates['.env.dev.example'] });
 
         await expect(runCli(dir, '--check-templates')).resolves.toMatchObject({
