@@ -10,11 +10,9 @@ import type { SsmParameter, Template, Variables } from './types.js';
 const SSM_PREFIX = 'ssm:';
 const SSM_BATCH_SIZE = 10; // The most names one GetParameters call takes.
 
-// SSM answers in well under a second. An attempt that has not started to answer in 10 s is tried again on a new
-// connection, up to three attempts in all, and the whole fetch, credential lookup included, gives up after 25 s, so that
-// a hung SSM cannot hold a deploy.
+// SSM answers in well under a second. An attempt without an answer in 10 s, or whose answer stops for 10 s, is tried
+// again on a new connection, up to three attempts, so that a hung SSM cannot hold a deploy.
 const SSM_ATTEMPT_TIMEOUT_MS = 10_000;
-const SSM_TIMEOUT_MS = 25_000;
 
 // What stands before `=`, or before `:`, which dotenv takes too, on every line that is not a comment. Without a word,
 // dotenv skips a line with a bad name and keeps the last of two values.
@@ -61,32 +59,18 @@ async function fetchParameters(
     const batches = Array.from({ length: Math.ceil(names.length / SSM_BATCH_SIZE) }, (_, index) =>
         names.slice(index * SSM_BATCH_SIZE, (index + 1) * SSM_BATCH_SIZE)
     );
-    const timeout = new BuildDotenvError(
-        `Timed out fetching the SSM parameters, with limits of ${String(SSM_ATTEMPT_TIMEOUT_MS / 1000)} s per attempt and ${String(SSM_TIMEOUT_MS / 1000)} s in all, credential lookup included`
-    );
-    let timer: NodeJS.Timeout | undefined;
-    // Rejects on its own, as a stuck credential lookup or response would not notice an abort signal.
-    const timedOut = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-            reject(timeout);
-        }, SSM_TIMEOUT_MS);
-    });
-
     try {
-        const results = await Promise.race([
-            Promise.all(
-                batches.map((Names) => ssmClient.send(new GetParametersCommand({ Names, WithDecryption: true })))
-            ),
-            timedOut,
-        ]);
+        const results = await Promise.all(
+            batches.map((Names) => ssmClient.send(new GetParametersCommand({ Names, WithDecryption: true })))
+        );
 
         return new Map(results.flatMap(({ Parameters = [] }) => Parameters.map(({ Name, Value }) => [Name, Value])));
     } catch (error) {
-        // The SDK gives up before the deadline when an attempt failed fast or its retry quota is spent. It calls a reset
-        // connection a TimeoutError too, but with its own code.
-        throw (error as NodeJS.ErrnoException).code === 'ETIMEDOUT' ? timeout : error;
-    } finally {
-        clearTimeout(timer);
+        if (error instanceof Error && error.name === 'TimeoutError') {
+            throw new BuildDotenvError(`SSM did not answer: ${error.message}`);
+        }
+
+        throw error;
     }
 }
 
@@ -98,7 +82,11 @@ export async function resolveTemplate(
     product: string,
     ssmClient: SSMClient = new SSMClient({
         maxAttempts: 3,
-        requestHandler: { requestTimeout: SSM_ATTEMPT_TIMEOUT_MS, throwOnRequestTimeout: true },
+        requestHandler: {
+            requestTimeout: SSM_ATTEMPT_TIMEOUT_MS,
+            throwOnRequestTimeout: true,
+            socketTimeout: SSM_ATTEMPT_TIMEOUT_MS,
+        },
     })
 ): Promise<Variables> {
     const fullName = ({ ssmParameter }: SsmParameter): string => `${product}-${ssmParameter}`;
