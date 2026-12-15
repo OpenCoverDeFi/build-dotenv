@@ -2,4 +2,4 @@
 '@OpenCoverDeFi/build-dotenv': minor
 ---
 
-`build-dotenv --check` builds the `.env` of every environment, including, in a config with named environments, any `.env.<name>.example` whose environment the config does not name, with each SSM parameter's name as its value, so it needs no AWS, and writes nothing. It fails where the build would fail, such as on a template that does not match its schema or whose environment is not in the config, so CI can catch a broken template before a deploy does. It checks the templates and the config, not the secrets: it cannot tell whether an SSM parameter exists or whether its value passes the schema.
+`build-dotenv --check-templates` checks every environment's template against its schema, without fetching secrets or writing `.env`. It goes through the same build as a deploy, so CI can catch a template that the deploy would refuse, such as one that does not match its schema or whose environment is not in the config. Each secret's `ssm:` name stands in for its value, so the check covers whether a secret is there, not what its real value is.

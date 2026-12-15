@@ -93,9 +93,9 @@ export async function buildDotenv(dir: string, environmentName?: string): Promis
 }
 
 /**
-Builds the .env of every environment as buildDotenv does, with each SSM parameter's name as its value. An environment
-is one in the config or one with a template, so a template whose environment is gone fails, as its deploy would. It
-fetches and writes nothing, and returns the names of the templates it built.
+Checks every environment's template against its schema as buildDotenv does, with each secret's `ssm:` name standing in
+for its value. An environment is one in the config or one with a template, so a template whose environment is gone
+fails, as its deploy would. It fetches no secret and writes nothing, and returns the names of the templates it checked.
 */
 export async function checkTemplates(dir: string): Promise<string[]> {
     const config = await loadConfig(dir);

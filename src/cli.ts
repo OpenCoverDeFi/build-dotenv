@@ -10,12 +10,12 @@ await new Command()
     .description('Build the .env file from its checked-in template and AWS SSM parameters')
     .argument('[environment]', 'name of the environment in env.config.mjs (default: dev)')
     .option(
-        '--check',
-        "build every environment's .env with SSM parameter names as values, without AWS, and write nothing"
+        '--check-templates',
+        "Check every environment's template against its schema, without fetching secrets or writing `.env`."
     )
-    .action(async (environment: string | undefined, { check }: Readonly<{ check?: boolean }>) => {
+    .action(async (environment: string | undefined, options: Readonly<{ checkTemplates?: boolean }>) => {
         try {
-            if (check) {
+            if (options.checkTemplates) {
                 const templateFiles = await checkTemplates(process.cwd());
 
                 console.log(`Checked ${templateFiles.join(', ')}`);
