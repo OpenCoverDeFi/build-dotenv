@@ -9,11 +9,15 @@ import {
     symlinkSync,
     writeFileSync,
 } from 'node:fs';
+import { once } from 'node:events';
 import * as fs from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 
+import { SSMClient } from '@aws-sdk/client-ssm';
 import { parse } from 'dotenv';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createProject, fakeSsm, readDotenv, runCli } from './fixtures.js';
 
@@ -106,6 +110,53 @@ describe('fetching secrets', () => {
             exitCode: 1,
             stderr: 'SSM parameters not found: B (tx-lost), C (tx-gone)',
         });
+    });
+
+    it('tries an SSM that never answers three times, then stops and keeps the old file', async () => {
+        const dir = createProject(anySchema, { '.env.example': 'A=ssm:a\n', '.env': 'old' });
+        let requests = 0;
+        // Counts every request and never answers.
+        const silentSsm = createServer(() => {
+            requests += 1;
+        });
+
+        await once(silentSsm.listen(0, '127.0.0.1'), 'listening');
+        onTestFinished(() => {
+            silentSsm.closeAllConnections();
+            silentSsm.close();
+        });
+
+        vi.spyOn(SSMClient.prototype, 'send').mockRestore();
+        vi.stubEnv('AWS_CONFIG_FILE', path.join(dir, 'no-config'));
+        vi.stubEnv('AWS_PROFILE', undefined); // A profile would make the SDK skip the credentials below.
+        vi.stubEnv('AWS_IGNORE_CONFIGURED_ENDPOINT_URLS', undefined);
+        vi.stubEnv('AWS_ENDPOINT_URL_SSM', `http://127.0.0.1:${String((silentSsm.address() as AddressInfo).port)}`);
+        vi.stubEnv('AWS_REGION', 'eu-west-1');
+        vi.stubEnv('AWS_ACCESS_KEY_ID', 'fake');
+        vi.stubEnv('AWS_SECRET_ACCESS_KEY', 'fake');
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        onTestFinished(() => {
+            vi.useRealTimers();
+        });
+
+        const run = runCli(dir);
+
+        for (const attempt of [1, 2, 3]) {
+            await vi.waitFor(
+                () => {
+                    expect(requests).toBe(attempt);
+                },
+                { timeout: 30_000 } // In real time, for a busy machine.
+            );
+            await vi.advanceTimersByTimeAsync(10_000);
+        }
+
+        await expect(run).resolves.toEqual({
+            exitCode: 1,
+            stdout: '',
+            stderr: 'Could not fetch the SSM parameters: @smithy/node-http-handler - [ERROR] a request has exceeded the configured 10000 ms requestTimeout.',
+        });
+        expect(readDotenv(dir)).toBe('old');
     });
 });
 

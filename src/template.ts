@@ -10,6 +10,10 @@ import type { SsmParameter, Template, Variables } from './types.js';
 const SSM_PREFIX = 'ssm:';
 const SSM_BATCH_SIZE = 10; // The most names one GetParameters call takes.
 
+// SSM answers in well under a second. An attempt without an answer in 10 s, or whose answer stalls, is tried again on a
+// new connection, up to three attempts, so that a hung SSM cannot hold a deploy.
+const SSM_ATTEMPT_TIMEOUT_MS = 10_000;
+
 // What stands before `=`, or before `:`, which dotenv takes too, on every line that is not a comment. Without a word,
 // dotenv skips a line with a bad name and keeps the last of two values.
 const ASSIGNMENT = /^(?!\s*#)\s*(?:export\s+)?([^=\n]*?)(?:\s*=|:\s)/gm;
@@ -55,11 +59,19 @@ async function fetchParameters(
     const batches = Array.from({ length: Math.ceil(names.length / SSM_BATCH_SIZE) }, (_, index) =>
         names.slice(index * SSM_BATCH_SIZE, (index + 1) * SSM_BATCH_SIZE)
     );
-    const results = await Promise.all(
-        batches.map((Names) => ssmClient.send(new GetParametersCommand({ Names, WithDecryption: true })))
-    );
+    try {
+        const results = await Promise.all(
+            batches.map((Names) => ssmClient.send(new GetParametersCommand({ Names, WithDecryption: true })))
+        );
 
-    return new Map(results.flatMap(({ Parameters = [] }) => Parameters.map(({ Name, Value }) => [Name, Value])));
+        return new Map(results.flatMap(({ Parameters = [] }) => Parameters.map(({ Name, Value }) => [Name, Value])));
+    } catch (error) {
+        if (error instanceof Error && error.name === 'TimeoutError') {
+            throw new BuildDotenvError(`Could not fetch the SSM parameters: ${error.message}`);
+        }
+
+        throw error;
+    }
 }
 
 /**
@@ -68,7 +80,14 @@ Fetches the template's secrets and returns every value, in the template's order.
 export async function resolveTemplate(
     template: Template,
     product: string,
-    ssmClient: SSMClient = new SSMClient()
+    ssmClient: SSMClient = new SSMClient({
+        maxAttempts: 3,
+        requestHandler: {
+            requestTimeout: SSM_ATTEMPT_TIMEOUT_MS,
+            throwOnRequestTimeout: true,
+            socketTimeout: SSM_ATTEMPT_TIMEOUT_MS,
+        },
+    })
 ): Promise<Variables> {
     const fullName = ({ ssmParameter }: SsmParameter): string => `${product}-${ssmParameter}`;
     const names = Object.values(template)

@@ -80,6 +80,8 @@ pnpm build-dotenv prod
 
 It prints the template it used, e.g. `.env created from .env.prod.example`. A config with one environment ignores the name. The AWS region and credentials come from the usual places, such as `AWS_PROFILE`.
 
+An SSM request that gets no answer in 10 seconds, or whose answer stalls, is tried again, for up to three attempts. Then the build stops with `Could not fetch the SSM parameters`, so a hung SSM cannot hold a deploy.
+
 Run it as the owner of the project's directory. As root, it refuses before it loads the config or fetches anything when the directory or its `.env` belongs to another user: the new `.env` would be root's, and the owner could not read it. For any user, it also refuses a `.env` that is a directory.
 
 The new `.env`:
