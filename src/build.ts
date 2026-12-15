@@ -93,8 +93,8 @@ export async function buildDotenv(dir: string, environmentName?: string): Promis
 }
 
 /**
-Checks every environment's template as buildDotenv does, with each SSM parameter's name standing in for its value. A
-template whose environment is not in the config fails too. It fetches no secret and writes nothing, and returns the names
+Checks every environment's template as buildDotenv does, with each SSM parameter's name standing in for its value. With
+named environments, a template whose environment is not in the config fails too. It fetches no secret and writes nothing, and returns the names
 of the templates it checked.
 */
 export async function checkTemplates(dir: string): Promise<string[]> {
