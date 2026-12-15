@@ -32,7 +32,7 @@ export default defineConfig({
 });
 ```
 
-With several, each has its own schema and its own template, here `.env.dev.example` and `.env.prod.example`:
+With named environments, each has its own schema and its own template, here `.env.dev.example` and `.env.prod.example`:
 
 ```js
 import { defineConfig, pnpmAuth } from '@OpenCoverDeFi/build-dotenv';
@@ -74,7 +74,7 @@ A value that starts with `ssm:` is the name of a secret: with the product `app`,
 ## Run
 
 ```sh
-pnpm build-dotenv       # dev, or the only environment
+pnpm build-dotenv       # dev, or .env.example without named environments
 pnpm build-dotenv prod
 ```
 
