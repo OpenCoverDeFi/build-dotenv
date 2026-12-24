@@ -34,7 +34,7 @@
     "dist"
   ],
   "dependencies": {
-    "@aws-sdk/client-ssm": "3.1185.0",
+    "@aws-sdk/client-ssm": "3.1188.0",
     "commander": "15.1.0",
     "dotenv": "18.0.10"
   },
@@ -50,7 +50,7 @@
     "eslint": "10.16.0",
     "eslint-config-opencover": "4.3.0",
     "husky": "9.1.7",
-    "knip": "6.53.0",
+    "knip": "6.55.0",
     "lint-staged": "17.7.0",
     "prettier": "3.10.2",
     "typescript": "npm:@typescript/typescript6@6.0.2",
@@ -72,5 +72,5 @@
   "publishConfig": {
     "registry": "https://npm.pkg.github.com"
   },
-  "packageManager": "pnpm@12.27.0+sha512.49a274cf0cd4b3674b4f03c089f686cd7437083d35f4393146f9262c1b3bb7cede18743b849b4d28c48b693952597e8f59da02115c53142b691e38e852088d05"
+  "packageManager": "pnpm@12.29.0+sha512.deae9ae2928a517c74b622f46829a861265c024d8a26f0900d551a894f026951b8c3a8bfa09cccda152d354adae29fdea33667f67ad6b19c079450a5239a2871"
 }
