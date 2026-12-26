@@ -37,7 +37,11 @@ export function pnpmAuth(options: PnpmAuthOptions): (variables: Variables) => Va
     }
 
     const { scope, tokenVar = DEFAULT_TOKEN_VAR } = parsed.data;
-    const registry = (parsed.data.registry ?? DEFAULT_REGISTRY).replace(/\/+$/, '');
+    let registry = parsed.data.registry ?? DEFAULT_REGISTRY;
+
+    while (registry.endsWith('/')) {
+        registry = registry.slice(0, -1);
+    }
 
     return (variables: Variables): Variables => {
         const authToken = variables[tokenVar] || process.env[tokenVar];
