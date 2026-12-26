@@ -529,21 +529,44 @@ describe('pnpmAuth in a build', () => {
         vi.stubEnv('GITHUB_TOKEN', 'from-shell');
         fakeSsm({ 'tx-github-token': 'from-ssm' });
 
-        const dir = createProject(`{ product: 'tx', schema: z.object({}), derived: pnpmAuth }`, {
+        const dir = createProject(`{ product: 'tx', schema: z.object({}), derived: pnpmAuth({ scope: '@acme' }) }`, {
             '.env.example': template,
         });
 
         await runCli(dir);
 
         expect(parse(readDotenv(dir))['PNPM_CONFIG__AUTH']).toBe(
-            `{"https://npm.pkg.github.com":{"@OpenCoverDeFi":{"authToken":"${authToken}"}}}`
+            `{"https://npm.pkg.github.com":{"@acme":{"authToken":"${authToken}"}}}`
+        );
+    });
+
+    it('supports custom registry URL (stripping trailing slashes) and custom token variable name', async () => {
+        vi.stubEnv('NPM_TOKEN', 'npm-shell-token');
+
+        const dir = createProject(
+            `{
+                product: 'tx',
+                schema: z.object({}),
+                derived: pnpmAuth({
+                    scope: '@acme',
+                    registry: 'https://registry.npmjs.org/',
+                    tokenVar: 'NPM_TOKEN',
+                }),
+            }`,
+            { '.env.example': '' }
+        );
+
+        await runCli(dir);
+
+        expect(parse(readDotenv(dir))['PNPM_CONFIG__AUTH']).toBe(
+            `{"https://registry.npmjs.org":{"@acme":{"authToken":"npm-shell-token"}}}`
         );
     });
 
     it.each(['', undefined])('leaves the sign-in out without any token', async (shellToken) => {
         vi.stubEnv('GITHUB_TOKEN', shellToken);
 
-        const dir = createProject(`{ product: 'tx', schema: z.object({}), derived: pnpmAuth }`, {
+        const dir = createProject(`{ product: 'tx', schema: z.object({}), derived: pnpmAuth({ scope: '@acme' }) }`, {
             '.env.example': 'GITHUB_TOKEN=\n',
         });
 
@@ -557,9 +580,9 @@ describe('--check-templates', () => {
     const config = `{
         product: 'tx',
         environments: {
-            dev: { schema: z.object({ KEY: z.string().min(1) }), derived: pnpmAuth },
+            dev: { schema: z.object({ KEY: z.string().min(1) }), derived: pnpmAuth({ scope: '@acme' }) },
             // The SSM parameter's full name stands in for KEY's value.
-            prod: { schema: z.object({ KEY: z.literal('tx-key'), TARGET_GROUP: z.string().min(1) }), derived: pnpmAuth },
+            prod: { schema: z.object({ KEY: z.literal('tx-key'), TARGET_GROUP: z.string().min(1) }), derived: pnpmAuth({ scope: '@acme' }) },
         },
     }`;
     const templates = {

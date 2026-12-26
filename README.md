@@ -4,14 +4,8 @@ Builds a `.env` file from a checked-in template. It fetches the secrets from AWS
 
 ## Install
 
-The package is in OpenCover's private GitHub registry, so the project's `.npmrc` needs this line, and pnpm needs a token that can read packages:
-
-```ini
-@OpenCoverDeFi:registry=https://npm.pkg.github.com
-```
-
 ```sh
-pnpm add -D @OpenCoverDeFi/build-dotenv zod
+pnpm add -D build-dotenv zod
 ```
 
 ## Configure
@@ -19,7 +13,7 @@ pnpm add -D @OpenCoverDeFi/build-dotenv zod
 Put an `env.config.mjs` in the project's root. Without named environments, the template is `.env.example`:
 
 ```js
-import { defineConfig, pnpmAuth } from '@OpenCoverDeFi/build-dotenv';
+import { defineConfig, pnpmAuth } from 'build-dotenv';
 import { z } from 'zod';
 
 export default defineConfig({
@@ -28,22 +22,23 @@ export default defineConfig({
     POSTGRES_URL: z.string().min(1),
     API_KEY: z.string().min(1),
   }),
-  derived: pnpmAuth,
+  derived: pnpmAuth({ scope: '@acme' }),
 });
 ```
 
 With named environments, each has its own schema and its own template, here `.env.dev.example` and `.env.prod.example`:
 
 ```js
-import { defineConfig, pnpmAuth } from '@OpenCoverDeFi/build-dotenv';
+import { defineConfig, pnpmAuth } from 'build-dotenv';
 import { z } from 'zod';
 
 const schema = z.object({ POSTGRES_PWD: z.string().min(1) });
+const auth = pnpmAuth({ scope: '@acme' });
 
 const derived = (variables) => ({
   POSTGRES_UID: String(process.getuid()),
   POSTGRES_GID: String(process.getgid()),
-  ...pnpmAuth(variables),
+  ...auth(variables),
 });
 
 export default defineConfig({
@@ -58,7 +53,7 @@ export default defineConfig({
 - `product` is lowercase letters and digits. It starts the name of every SSM parameter.
 - `schema` says what the final values must be. It only checks: defaults and conversions do not change what is written. Variables it does not list are written too, unless it is a `z.strictObject`, which refuses them.
 - `derived` is optional. It gets the final values so far, `PRODUCT` included, and returns more variables, all strings. It may be async.
-- `pnpmAuth` returns `PNPM_CONFIG__AUTH`, with which pnpm installs our private packages. It uses the template's `GITHUB_TOKEN`, or the shell's when that is missing or blank. Without either it adds nothing.
+- `pnpmAuth({ scope, registry, tokenVar })` returns a `derived` function that emits `PNPM_CONFIG__AUTH` for pnpm's private registry sign-in. `registry` defaults to `https://npm.pkg.github.com` and `tokenVar` defaults to `GITHUB_TOKEN`. It uses the template's `tokenVar`, or the shell's when that is missing or blank. Without either it adds nothing.
 
 ## Write a template
 
