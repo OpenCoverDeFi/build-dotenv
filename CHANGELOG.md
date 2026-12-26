@@ -1,5 +1,11 @@
 # @OpenCoverDeFi/build-dotenv
 
+## 0.3.0
+
+### Minor Changes
+
+- [`2d60929`](https://github.com/OpenCoverDeFi/build-dotenv/commit/2d609290c56279f10bce0bd2f068990acfae8ff8) Thanks [@yuryoparin](https://github.com/yuryoparin)! - Prepare `build-dotenv` for public release on npmjs and generalize `pnpmAuth({ scope, registry, tokenVar })` so private registry scopes, URLs, and token variable names are configurable rather than hardcoded.
+
 ## 0.2.1
 
 ### Patch Changes
