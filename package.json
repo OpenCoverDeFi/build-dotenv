@@ -1,5 +1,5 @@
 {
-  "name": "@OpenCoverDeFi/build-dotenv",
+  "name": "build-dotenv",
   "version": "0.2.1",
   "type": "module",
   "main": "./dist/index.js",
@@ -17,6 +17,19 @@
     "type": "git",
     "url": "git+https://github.com/OpenCoverDeFi/build-dotenv.git"
   },
+  "homepage": "https://github.com/OpenCoverDeFi/build-dotenv#readme",
+  "bugs": {
+    "url": "https://github.com/OpenCoverDeFi/build-dotenv/issues"
+  },
+  "keywords": [
+    "dotenv",
+    "env",
+    "aws",
+    "ssm",
+    "parameter-store",
+    "zod",
+    "cli"
+  ],
   "license": "MIT",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -70,7 +83,8 @@
     ".prettierrc": "prettier --cache --write"
   },
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
   },
   "packageManager": "pnpm@12.29.0+sha512.deae9ae2928a517c74b622f46829a861265c024d8a26f0900d551a894f026951b8c3a8bfa09cccda152d354adae29fdea33667f67ad6b19c079450a5239a2871"
 }

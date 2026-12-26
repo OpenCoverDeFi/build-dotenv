@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { defineConfig, type Variables } from '@/index.js';
+import { defineConfig, pnpmAuth, type Variables } from '@/index.js';
 
 import { createProject, runCli } from './fixtures.js';
 
@@ -41,6 +41,19 @@ describe('defineConfig', () => {
     ])('refuses %s', (_, config, reason) => {
         // @ts-expect-error -- env.config.mjs is JavaScript, so nothing stops these before defineConfig does.
         expect(() => defineConfig(config)).toThrow(reason);
+    });
+});
+
+describe('pnpmAuth', () => {
+    it.each([
+        ['missing scope', {}, 'at scope'],
+        ['a scope without @', { scope: 'acme' }, 'at scope'],
+        ['an invalid registry URL', { scope: '@acme', registry: 'not-a-url' }, 'at registry'],
+        ['an invalid token variable name', { scope: '@acme', tokenVar: 'BAD-VAR' }, 'at tokenVar'],
+        ['an unknown option', { scope: '@acme', extra: true }, '"extra"'],
+    ])('refuses %s', (_, options, reason) => {
+        // @ts-expect-error -- env.config.mjs is JavaScript, so nothing stops invalid options before pnpmAuth does.
+        expect(() => pnpmAuth(options)).toThrow(reason);
     });
 });
 
