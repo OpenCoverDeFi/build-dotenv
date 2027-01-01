@@ -47,7 +47,7 @@
     "dist"
   ],
   "dependencies": {
-    "@aws-sdk/client-ssm": "3.1192.0",
+    "@aws-sdk/client-ssm": "3.1193.0",
     "commander": "15.1.0",
     "dotenv": "18.0.10"
   },
@@ -58,7 +58,7 @@
     "@changesets/changelog-github": "2.0.1",
     "@changesets/cli": "3.2.0",
     "@types/node": "24.19.5",
-    "@typescript/native": "npm:typescript@7.0.2",
+    "@typescript/native": "npm:typescript@7.1.2",
     "@vitest/coverage-v8": "5.1.2",
     "eslint": "10.17.0",
     "eslint-config-opencover": "4.3.1",
